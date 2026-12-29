@@ -264,17 +264,18 @@ const f=(...ks)=>{for(const x of ks){const v=b[x];if(v!=null&&typeof v!=='object
 const uuid=f('uuid','call_id','CallSessionID','callid').slice(0,80),ref=f('ref_id','ref').slice(0,80);
 if(!uuid&&!ref)return J(400,{error:'No call id'});
 const dq=url.searchParams.get('dir');const dir=dq==='out'||dq==='in'?dq:/out/i.test(f('direction','Direction','call_direction'))?'out':'in';
-const cust=dg(f('customer','customer_number_with_prefix','customer_number','SourceNumber','client_number','caller_id_number','DestinationNumber')).slice(0,15);
-const agent=f('agent','answer_agent_number','agent_number','DestinationNumber').slice(0,20);
+const cust=dg(dir==='out'?f('customer_no_with_prefix','customer_number_with_prefix','call_to_number','customer_number','destination_number'):f('customer_no_with_prefix','customer_number_with_prefix','caller_id_number','customer_number','SourceNumber','client_number','caller_id_number','DestinationNumber')).slice(0,15);
+const agent=f('agent','answer_agent_number','answered_agent_number','agent_number','answer_agent','DestinationNumber').slice(0,20);
 db.calls=db.calls||[];let c=db.calls.find(x=>(uuid&&x.uuid===uuid)||(ref&&x.ref===ref));const now=new Date().toISOString();
+if(!c&&dir==='out'&&cust){c=db.calls.find(x=>x.dir==='out'&&x.state==='dialing'&&!x.uuid&&l10(x.cust)===l10(cust)&&Date.now()-new Date(x.start).getTime()<15*60*1000);if(c)c.uuid=uuid||c.uuid;}
 if(!c){c={id:'cl'+rid(4),uuid,ref,dir,cust,agentNo:agent,state:'ringing',start:now,logged:false};db.calls.unshift(c);}
 else{if(uuid&&!c.uuid)c.uuid=uuid;if(cust&&(!c.cust||c.dir==='in'))c.cust=cust;if(agent&&!c.agentNo)c.agentNo=agent;}
 const ag=userByAgent(db,agent||c.agentNo);if(ag&&!c.user){c.user=ag.id;c.userName=ag.name;}
 if(!c.bookingId){const bk=bkByPhone(db,c.cust);if(bk)c.bookingId=bk.id;}
 if(ev==='ringing'){if(c.state==='dialing'||c.state==='ringing')c.state='ringing';}
 else if(ev==='answered'){c.state='answered';c.answeredAt=now;}
-else{const st=f('status','call_status','hangup_cause_description','call_result');const d=parseInt(f('duration','call_duration','answered_seconds','billsec'),10)||0;
-const was=!!(c.answeredAt||f('answered','answer_stamp','AnswerStamp')||/answer|complete|success/i.test(st)&&!/not|un|no.?answer/i.test(st));
+else{const st=f('status','call_status','hangup_cause_description','call_result');const d=parseInt(f('duration','call_duration','answered_seconds','conversation_duration','billsec'),10)||0;
+const was=!!(c.answeredAt||d>0||f('answered','answer_stamp','AnswerStamp')||/answer|complete|success/i.test(st)&&!/not|un|no.?answer/i.test(st));
 c.dur=d;c.state=was?'ended':'missed';c.end=now;const rec=f('recording','recording_url');if(rec)c.rec=rec.slice(0,500);
 if(!c.logged){c.logged=true;const bk=c.bookingId?db.bookings.find(x=>x.id===c.bookingId):null;
 if(bk){const who=c.userName||c.agentNo||'agent';note(bk,(c.dir==='in'?'Inbound call from ':'Outbound call to ')+'+'+c.cust+' - '+(was?'answered, '+fmtDur(d)+', '+who:'not answered ('+who+')')+(c.rec&&/^https:\/\//i.test(c.rec)?' - recording: '+c.rec:''),'system');}}}
