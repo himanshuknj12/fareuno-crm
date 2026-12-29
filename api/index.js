@@ -113,7 +113,7 @@ const verify=(pw,h)=>{const x=h.split(':')[1],y=hash(pw,h.split(':')[0]).split('
 const sign=(db,v)=>crypto.createHmac('sha256',db.secret).update(v).digest('hex');
 const mkCookie=(db,u)=>{const v=u.id+'.'+(Date.now()+6048e5);return 'crm_s='+v+'.'+sign(db,v)+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800';};
 const getUser=(db,req)=>{const c=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('crm_s='));if(!c)return null;const[id,exp,sig]=c.slice(6).split('.');if(!sig||+exp<Date.now()||sign(db,id+'.'+exp)!==sig)return null;return db.users.find(x=>x.id===id&&x.active)||null;};
-const pub=u=>({id:u.id,name:u.name,email:u.email,role:u.role,podEnabled:!!u.podEnabled,active:u.active,dept:u.dept||''});
+const pub=u=>({id:u.id,name:u.name,email:u.email,role:u.role,podEnabled:!!u.podEnabled,active:u.active,dept:u.dept||'',agentNo:u.agentNo||''});
 const origin=req=>'https://'+(req.headers['x-forwarded-host']||req.headers.host);
 async function mail(to,subject,html,att){
 if(!process.env.SMTP_PASS)return 'not_configured';
@@ -214,6 +214,23 @@ if(w.k==='cancel_credit'||w.k==='cancel_refund'){bk.status='Cancelled';if(w.k===
 function wfView(db,bk,req){return (bk.workflows||[]).map(w=>{const a=db.auths.find(x=>x.wfId===w.id);const u=p=>Number(p.usd!=null?p.usd:p.amount)||0;const ps=(bk.payments||[]).filter(p=>p.wf===w.id);const paid=num(ps.filter(p=>p.status==='paid').reduce((n,p)=>n+u(p),0)),open=num(ps.filter(p=>p.status==='pending'||p.status==='awaiting').reduce((n,p)=>n+u(p),0));
 return Object.assign({},w,{newHtml:w.newItinerary?itinHtml(w.newItinerary,'full'):'',auth:a?{status:a.status,sentAt:a.sentAt,sentTo:a.sentTo,emailStatus:a.emailStatus,link:origin(req)+'/a/'+a.token,response:a.response?{name:a.response.name,at:a.response.at,ip:a.response.ip,city:a.response.city,region:a.response.region,country:a.response.country}:null}:null,paid,open,left:num(Math.max(0,(w.waived?0:w.amount)-paid-open))});});}
 
+/* ---------- Acefone calling: click-to-call, inbound/outbound call log ---------- */
+const dg=s=>String(s||'').replace(/\D/g,'');
+const l10=s=>{const d=dg(s);return d.length>=7?d.slice(-10):''};
+function phoneBase(){return String(process.env.ACEFONE_BASE||'https://api.acefone.in').replace(/\/+$/,'');}
+const phoneReady=()=>!!(process.env.ACEFONE_API_TOKEN||(process.env.ACEFONE_EMAIL&&process.env.ACEFONE_PASSWORD));
+async function acefoneToken(){
+if(process.env.ACEFONE_API_TOKEN)return process.env.ACEFONE_API_TOKEN;
+const g=globalThis.__acT;if(g&&g.exp>Date.now())return g.t;
+const r=await fetch(phoneBase()+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({email:process.env.ACEFONE_EMAIL,password:process.env.ACEFONE_PASSWORD}),signal:AbortSignal.timeout(8000)});
+const j=await r.json().catch(()=>({}));const t=j.access_token||j.token||(j.data&&(j.data.access_token||j.data.token));
+if(!r.ok||!t)throw new Error('Acefone sign-in failed. Check the Acefone login saved in the host settings');
+globalThis.__acT={t,exp:Date.now()+50*60*1000};return t;}
+function bkByPhone(db,ph){const k=l10(ph);if(!k)return null;const m=db.bookings.filter(b=>b.billing&&l10(b.billing.phone)===k);m.sort((a,c)=>String(c.createdAt).localeCompare(a.createdAt));return m[0]||null;}
+const userByAgent=(db,a)=>{const k=String(a||'').replace(/[^0-9A-Za-z]/g,'').toLowerCase();if(!k)return null;return db.users.find(u=>u.agentNo&&String(u.agentNo).replace(/[^0-9A-Za-z]/g,'').toLowerCase()===k)||db.users.find(u=>u.agentNo&&k.length>=7&&l10(u.agentNo)&&l10(u.agentNo)===l10(k))||null;};
+const callView=(db,c)=>{const bk=c.bookingId?db.bookings.find(x=>x.id===c.bookingId):null;return{id:c.id,dir:c.dir,cust:c.cust,state:c.state,start:c.start,dur:c.dur||0,rec:/^https:\/\//i.test(c.rec||'')?c.rec:'',agent:c.userName||c.agentNo||'',bookingId:bk?bk.id:'',bookingName:bk?bk.customerName:''};};
+const fmtDur=s=>{s=Math.max(0,Math.round(Number(s)||0));return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s';};
+
 module.exports=async(req,res)=>{try{await h(req,res)}catch(e){console.error(e);res.status(500).json({error:e.message||'Server error'})}};
 module.exports._t={itinHtml,cleanIt,sysFor,authMail,sumHtml};
 
@@ -230,6 +247,30 @@ if(p[0]==='setup'&&m==='POST'){if(db.users.length)return J(403,{error:'Already s
 if(p[0]==='login'&&m==='POST'){const FK=ip+'|'+String(b.email||'').toLowerCase(),FL=globalThis.__fails||(globalThis.__fails={}),fe=FL[FK];if(fe&&fe.n>=8&&Date.now()<fe.until)return J(429,{error:'Too many failed attempts. Try again in a few minutes.'});const u=db.users.find(x=>x.email===String(b.email||'').toLowerCase()&&x.active);if(!u||!verify(String(b.password||''),u.pw)){const f=FL[FK]=(fe&&Date.now()<fe.until?fe:{n:0});f.n++;f.until=Date.now()+600000;return J(401,{error:'Invalid email or password'});}delete FL[FK];res.setHeader('Set-Cookie',mkCookie(db,u));let ci=null;if(b.clockIn){ci=HM.clockIn(db,u,Date.now());if(!ci.already)await save(db);}return J(200,{user:pub(u),clock:ci?{already:ci.already,at:ci.rec.in}:null});}
 if(p[0]==='logout'){res.setHeader('Set-Cookie','crm_s=; HttpOnly; Secure; Path=/; Max-Age=0');return J(200,{ok:true});}
 
+if(p[0]==='acefone'&&p[1]==='webhook'&&m==='POST'){
+const sec=process.env.ACEFONE_WEBHOOK_SECRET;if(!sec)return J(503,{error:'Calling webhook is not set up'});
+if(!safeEq(String(url.searchParams.get('k')||''),sec))return J(401,{error:'Bad key'});
+const ev=['ringing','answered','hangup'].includes(url.searchParams.get('ev'))?url.searchParams.get('ev'):'hangup';
+const f=(...ks)=>{for(const x of ks){const v=b[x];if(v!=null&&typeof v!=='object'&&String(v).trim()!=='')return String(v).trim();}return'';};
+const uuid=f('uuid','call_id','CallSessionID','callid').slice(0,80),ref=f('ref_id','ref').slice(0,80);
+if(!uuid&&!ref)return J(400,{error:'No call id'});
+const dq=url.searchParams.get('dir');const dir=dq==='out'||dq==='in'?dq:/out/i.test(f('direction','Direction','call_direction'))?'out':'in';
+const cust=dg(f('customer','customer_number_with_prefix','customer_number','SourceNumber','client_number','caller_id_number','DestinationNumber')).slice(0,15);
+const agent=f('agent','answer_agent_number','agent_number','DestinationNumber').slice(0,20);
+db.calls=db.calls||[];let c=db.calls.find(x=>(uuid&&x.uuid===uuid)||(ref&&x.ref===ref));const now=new Date().toISOString();
+if(!c){c={id:'cl'+rid(4),uuid,ref,dir,cust,agentNo:agent,state:'ringing',start:now,logged:false};db.calls.unshift(c);}
+else{if(uuid&&!c.uuid)c.uuid=uuid;if(cust&&(!c.cust||c.dir==='in'))c.cust=cust;if(agent&&!c.agentNo)c.agentNo=agent;}
+const ag=userByAgent(db,agent||c.agentNo);if(ag&&!c.user){c.user=ag.id;c.userName=ag.name;}
+if(!c.bookingId){const bk=bkByPhone(db,c.cust);if(bk)c.bookingId=bk.id;}
+if(ev==='ringing'){if(c.state==='dialing'||c.state==='ringing')c.state='ringing';}
+else if(ev==='answered'){c.state='answered';c.answeredAt=now;}
+else{const st=f('status','call_status','hangup_cause_description','call_result');const d=parseInt(f('duration','call_duration','answered_seconds','billsec'),10)||0;
+const was=!!(c.answeredAt||f('answered','answer_stamp','AnswerStamp')||/answer|complete|success/i.test(st)&&!/not|un|no.?answer/i.test(st));
+c.dur=d;c.state=was?'ended':'missed';c.end=now;const rec=f('recording','recording_url');if(rec)c.rec=rec.slice(0,500);
+if(!c.logged){c.logged=true;const bk=c.bookingId?db.bookings.find(x=>x.id===c.bookingId):null;
+if(bk){const who=c.userName||c.agentNo||'agent';note(bk,(c.dir==='in'?'Inbound call from ':'Outbound call to ')+'+'+c.cust+' - '+(was?'answered, '+fmtDur(d)+', '+who:'not answered ('+who+')')+(c.rec&&/^https:\/\//i.test(c.rec)?' - recording: '+c.rec:''),'system');}}}
+if(db.calls.length>1500)db.calls.length=1500;
+await save(db);return J(200,{ok:true});}
 /* public: customer authorization page */
 if(p[0]==='auth'&&p[1]){
 const a=db.auths.find(x=>x.token===p[1]);if(!a)return J(404,{error:'Link not found'});const bk=db.bookings.find(x=>x.id===a.bookingId);const ev=bk.events.find(x=>x.id===a.eventId);
@@ -257,12 +298,28 @@ const adm=me.role==='admin';
 
 if(p[0]==='account'&&p[1]==='password'&&m==='POST'){const u=db.users.find(x=>x.id===me.id);if(!u||!verify(String(b.current||''),u.pw))return J(400,{error:'Current password is incorrect'});const n=String(b.next||'');if(n.length<8)return J(400,{error:'New password must be at least 8 characters'});if(n===String(b.current))return J(400,{error:'Choose a password different from the current one'});u.pw=hash(n);await save(db);return J(200,{ok:true});}
 
+if(p[0]==='phone'){
+if(p[1]==='status'&&m==='GET')return J(200,{configured:phoneReady(),agentNo:me.agentNo||'',portal:process.env.ACEFONE_PORTAL_URL||'https://www.acefone.com',webhookOn:!!process.env.ACEFONE_WEBHOOK_SECRET});
+if(p[1]==='calls'&&m==='GET'){const lim=Math.min(100,parseInt(url.searchParams.get('limit'),10)||40),bid=url.searchParams.get('booking')||'';return J(200,(db.calls||[]).filter(c=>!bid||c.bookingId===bid).slice(0,lim).map(c=>callView(db,c)));}
+if(p[1]==='live'&&m==='GET'){const cut=Date.now()-20*60*1000;return J(200,{calls:(db.calls||[]).filter(c=>['ringing','answered','dialing'].includes(c.state)&&new Date(c.start).getTime()>cut&&(c.user===me.id||(!c.user&&c.dir==='in'))).slice(0,5).map(c=>callView(db,c))});}
+if(p[1]==='call'&&m==='POST'){
+if(!phoneReady())return J(400,{error:'Acefone is not connected yet. An admin needs to add the Acefone login in the host settings'});
+if(!me.agentNo)return J(400,{error:'Your Acefone agent number is not set. Ask an admin to add it on the Users page'});
+const num=dg(b.number);if(num.length<7||num.length>15)return J(400,{error:'Enter a valid phone number with country code'});
+const bk=b.bookingId?db.bookings.find(x=>x.id===b.bookingId):null;
+let r,j;try{const t=await acefoneToken();const body={agent_number:me.agentNo,destination_number:num,async:1};if(process.env.ACEFONE_CALLER_ID)body.caller_id=process.env.ACEFONE_CALLER_ID;
+r=await fetch(phoneBase()+'/v1/click_to_call',{method:'POST',headers:{'content-type':'application/json',accept:'application/json',authorization:'Bearer '+t},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});j=await r.json().catch(()=>({}));}catch(e){return J(502,{error:String(e.message||'Could not reach Acefone').slice(0,160)});}
+if(!r.ok||j.success===false)return J(502,{error:'Acefone said: '+String(j.message||('error '+r.status)).slice(0,160)});
+db.calls=db.calls||[];const c={id:'cl'+rid(4),uuid:'',ref:String(j.ref_id||'').slice(0,80),dir:'out',cust:num,agentNo:me.agentNo,user:me.id,userName:me.name,state:'dialing',start:new Date().toISOString(),bookingId:bk?bk.id:(bkByPhone(db,num)||{}).id||'',logged:false};db.calls.unshift(c);if(db.calls.length>1500)db.calls.length=1500;
+if(bk)note(bk,'Call started to +'+num+' (your phone rings first, then the customer)','system',me);
+await save(db);return J(200,{ok:true,id:c.id});}
+return J(404,{error:'Not found'});}
 if(p[0]==='users'){if(!adm)return J(403,{error:'Admin only'});
 if(!p[1]&&m==='GET')return J(200,db.users.map(u=>Object.assign(pub(u),{bank:u.bank||null})));
 if(!p[1]&&m==='POST'){if(!b.email||!b.password||String(b.password).length<8)return J(400,{error:'Email and a password of 8+ characters required'});const em=String(b.email).toLowerCase();if(db.users.some(x=>x.email===em))return J(409,{error:'User exists'});const u={id:'u'+rid(4),name:b.name||em,email:em,role:b.role==='admin'?'admin':'agent',active:true,podEnabled:!!b.podEnabled,dept:String(b.dept||'').slice(0,40),pw:hash(String(b.password))};db.users.push(u);await save(db);return J(200,pub(u));}
-if(p[1]&&m==='PATCH'){const u=db.users.find(x=>x.id===p[1]);if(!u)return J(404,{error:'Not found'});if('podEnabled'in b)u.podEnabled=!!b.podEnabled;if('dept'in b)u.dept=String(b.dept||'').slice(0,40);if('bank'in b){const k=b.bank;if(!k)u.bank=null;else{const l4=String(k.last4||'').trim();if(!/^\d{4}$/.test(l4))return J(400,{error:'Enter exactly the last 4 digits of the account number'});const bn=String(k.bankName||'').trim().slice(0,60),ho=String(k.holder||'').trim().slice(0,80);if(!bn||!ho)return J(400,{error:'Bank name and account holder are required'});u.bank={bankName:bn,holder:ho,type:String(k.type||'Savings').slice(0,20),last4:l4};}}if('active'in b&&u.id!==me.id)u.active=!!b.active;if(b.password&&String(b.password).length>=8)u.pw=hash(String(b.password));await save(db);return J(200,pub(u));}}
+if(p[1]&&m==='PATCH'){const u=db.users.find(x=>x.id===p[1]);if(!u)return J(404,{error:'Not found'});if('podEnabled'in b)u.podEnabled=!!b.podEnabled;if('dept'in b)u.dept=String(b.dept||'').slice(0,40);if('agentNo'in b)u.agentNo=String(b.agentNo||'').replace(/[^0-9A-Za-z+]/g,'').slice(0,20);if('bank'in b){const k=b.bank;if(!k)u.bank=null;else{const l4=String(k.last4||'').trim();if(!/^\d{4}$/.test(l4))return J(400,{error:'Enter exactly the last 4 digits of the account number'});const bn=String(k.bankName||'').trim().slice(0,60),ho=String(k.holder||'').trim().slice(0,80);if(!bn||!ho)return J(400,{error:'Bank name and account holder are required'});u.bank={bankName:bn,holder:ho,type:String(k.type||'Savings').slice(0,20),last4:l4};}}if('active'in b&&u.id!==me.id)u.active=!!b.active;if(b.password&&String(b.password).length>=8)u.pw=hash(String(b.password));await save(db);return J(200,pub(u));}}
 
-if(p[0]==='settings'){if(m==='GET')return J(200,{mcoLabel:mco,gateway:db.settings.gateway,emailConfigured:emailOn,smtpUser:process.env.SMTP_USER||'support@fareuno.com',addressOn:!!process.env.GEOAPIFY_KEY,aiOn:!!(process.env.GEMINI_API_KEY||process.env.ANTHROPIC_API_KEY),rooms:roomsOf(db)});
+if(p[0]==='settings'){if(m==='GET')return J(200,{mcoLabel:mco,gateway:db.settings.gateway,emailConfigured:emailOn,smtpUser:process.env.SMTP_USER||'support@fareuno.com',addressOn:!!process.env.GEOAPIFY_KEY,aiOn:!!(process.env.GEMINI_API_KEY||process.env.ANTHROPIC_API_KEY),rooms:roomsOf(db),phoneOn:phoneReady(),phoneHook:!!process.env.ACEFONE_WEBHOOK_SECRET});
 if(m==='PUT'&&adm){if(Array.isArray(b.rooms)){const r=[...new Set(b.rooms.map(x=>String(x).trim().slice(0,30)).filter(Boolean))].slice(0,12);if(r.length)db.settings.rooms=r;}if(b.gateway)db.settings.gateway={provider:String(b.gateway.provider||'none'),note:String(b.gateway.note||'')};await save(db);return J(200,{ok:true});}return J(403,{error:'Admin only'});}
 if(p[0]==='payments')return J(501,{error:'No payment gateway connected yet'});
 
