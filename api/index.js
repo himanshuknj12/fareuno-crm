@@ -310,18 +310,20 @@ const adm=me.role==='admin';
 if(p[0]==='account'&&p[1]==='password'&&m==='POST'){const u=db.users.find(x=>x.id===me.id);if(!u||!verify(String(b.current||''),u.pw))return J(400,{error:'Current password is incorrect'});const n=String(b.next||'');if(n.length<8)return J(400,{error:'New password must be at least 8 characters'});if(n===String(b.current))return J(400,{error:'Choose a password different from the current one'});u.pw=hash(n);await save(db);return J(200,{ok:true});}
 
 if(p[0]==='phone'){
-if(p[1]==='status'&&m==='GET')return J(200,{tokenAgeDays:db.acefone&&db.acefone.at?Math.floor((Date.now()-new Date(db.acefone.at).getTime())/864e5):null,tokenErr:adm&&db.acefone?db.acefone.err||'':'',configured:phoneReady(),agentNo:me.agentNo||'',portal:process.env.ACEFONE_PORTAL_URL||'https://www.acefone.com',webhookOn:!!process.env.ACEFONE_WEBHOOK_SECRET});
+if(p[1]==='status'&&m==='GET')return J(200,{tokenAgeDays:db.acefone&&db.acefone.at?Math.floor((Date.now()-new Date(db.acefone.at).getTime())/864e5):null,tokenErr:adm&&db.acefone?db.acefone.err||'':'',configured:phoneReady(),agentNo:me.agentNo||String(process.env.ACEFONE_DEFAULT_AGENT||'').trim(),portal:process.env.ACEFONE_PORTAL_URL||'https://www.acefone.com',webhookOn:!!process.env.ACEFONE_WEBHOOK_SECRET});
 if(p[1]==='calls'&&m==='GET'){const lim=Math.min(100,parseInt(url.searchParams.get('limit'),10)||40),bid=url.searchParams.get('booking')||'';return J(200,(db.calls||[]).filter(c=>!bid||c.bookingId===bid).slice(0,lim).map(c=>callView(db,c)));}
 if(p[1]==='live'&&m==='GET'){const cut=Date.now()-20*60*1000;return J(200,{calls:(db.calls||[]).filter(c=>['ringing','answered','dialing'].includes(c.state)&&new Date(c.start).getTime()>cut&&(c.user===me.id||(!c.user&&c.dir==='in'))).slice(0,5).map(c=>callView(db,c))});}
 if(p[1]==='call'&&m==='POST'){
 if(!phoneReady())return J(400,{error:'Acefone is not connected yet. An admin needs to add the Acefone login in the host settings'});
-if(!me.agentNo)return J(400,{error:'Your Acefone agent number is not set. Ask an admin to add it on the Users page'});
+if(b.agent&&/^[0-9A-Za-z+]{4,20}$/.test(String(b.agent).replace(/[\s-]/g,''))){me.agentNo=String(b.agent).replace(/[\s-]/g,'');}
+const ag0=me.agentNo||String(process.env.ACEFONE_DEFAULT_AGENT||'').trim();
+if(!ag0)return J(400,{error:'NEED_AGENT'});
 const num=dg(b.number);if(num.length<7||num.length>15)return J(400,{error:'Enter a valid phone number with country code'});
 const bk=b.bookingId?db.bookings.find(x=>x.id===b.bookingId):null;
-let r,j;try{const t=await acefoneToken(db);const body={agent_number:me.agentNo,destination_number:num,async:1};if(process.env.ACEFONE_CALLER_ID)body.caller_id=process.env.ACEFONE_CALLER_ID;
+let r,j;try{const t=await acefoneToken(db);const body={agent_number:ag0,destination_number:num,async:1};if(process.env.ACEFONE_CALLER_ID)body.caller_id=process.env.ACEFONE_CALLER_ID;
 r=await fetch(phoneBase()+'/v1/click_to_call',{method:'POST',headers:{'content-type':'application/json',accept:'application/json',authorization:'Bearer '+t},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});j=await r.json().catch(()=>({}));}catch(e){return J(502,{error:String(e.message||'Could not reach Acefone').slice(0,160)});}
 if(!r.ok||j.success===false)return J(502,{error:'Acefone said: '+String(j.message||('error '+r.status)).slice(0,160)});
-db.calls=db.calls||[];const c={id:'cl'+rid(4),uuid:'',ref:String(j.ref_id||'').slice(0,80),dir:'out',cust:num,agentNo:me.agentNo,user:me.id,userName:me.name,state:'dialing',start:new Date().toISOString(),bookingId:bk?bk.id:(bkByPhone(db,num)||{}).id||'',logged:false};db.calls.unshift(c);if(db.calls.length>1500)db.calls.length=1500;
+db.calls=db.calls||[];const c={id:'cl'+rid(4),uuid:'',ref:String(j.ref_id||'').slice(0,80),dir:'out',cust:num,agentNo:ag0,user:me.id,userName:me.name,state:'dialing',start:new Date().toISOString(),bookingId:bk?bk.id:(bkByPhone(db,num)||{}).id||'',logged:false};db.calls.unshift(c);if(db.calls.length>1500)db.calls.length=1500;
 if(bk)note(bk,'Call started to +'+num+' (your phone rings first, then the customer)','system',me);
 await save(db);return J(200,{ok:true,id:c.id});}
 return J(404,{error:'Not found'});}
