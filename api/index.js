@@ -260,7 +260,8 @@ if(p[0]==='acefone'&&p[1]==='webhook'&&m==='POST'){
 const sec=process.env.ACEFONE_WEBHOOK_SECRET;if(!sec)return J(503,{error:'Calling webhook is not set up'});
 if(!safeEq(String(url.searchParams.get('k')||''),sec))return J(401,{error:'Bad key'});
 const ev=['ringing','answered','hangup'].includes(url.searchParams.get('ev'))?url.searchParams.get('ev'):'hangup';
-const f=(...ks)=>{for(const x of ks){const v=b[x];if(v!=null&&typeof v!=='object'&&String(v).trim()!=='')return String(v).trim();}return'';};
+const bt={};for(const[k0,v0]of Object.entries(b))bt[String(k0).trim()]=v0;
+const f=(...ks)=>{for(const x of ks){const v=bt[x];if(v!=null&&typeof v!=='object'&&String(v).trim()!=='')return String(v).trim();}return'';};
 const uuid=f('uuid','call_id','CallSessionID','callid').slice(0,80),ref=f('ref_id','ref').slice(0,80);
 if(!uuid&&!ref)return J(400,{error:'No call id'});
 const dq=url.searchParams.get('dir');const dir=dq==='out'||dq==='in'?dq:/out/i.test(f('direction','Direction','call_direction'))?'out':'in';
