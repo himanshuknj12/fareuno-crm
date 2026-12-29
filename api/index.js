@@ -217,7 +217,7 @@ return Object.assign({},w,{newHtml:w.newItinerary?itinHtml(w.newItinerary,'full'
 /* ---------- Acefone calling: click-to-call, inbound/outbound call log ---------- */
 const dg=s=>String(s||'').replace(/\D/g,'');
 const l10=s=>{const d=dg(s);return d.length>=7?d.slice(-10):''};
-function phoneBase(){return String(process.env.ACEFONE_BASE||'https://api.acefone.in').replace(/\/+$/,'');}
+function phoneBase(){return String(process.env.ACEFONE_BASE||'https://api-account-uk.acefone.com').replace(/\/+$/,'');}
 const phoneReady=()=>!!(process.env.ACEFONE_API_TOKEN||(process.env.ACEFONE_EMAIL&&process.env.ACEFONE_PASSWORD));
 const rotDays=()=>{const v=process.env.ACEFONE_ROTATE_DAYS;return v!==undefined&&v!==''&&Number(v)>=0?Number(v):25};
 async function acefoneToken(db){
@@ -231,7 +231,7 @@ if(r.ok&&j.access_token){a.tok=j.access_token;a.at=new Date().toISOString();a.er
 else{a.err='Rotation failed ('+r.status+'): '+String(j.message||'').slice(0,100);a.errAt=new Date().toISOString();await save(db);}}catch(e){a.err='Rotation failed: '+String(e.message).slice(0,100);}}
 return T;}
 const g=globalThis.__acT;if(g&&g.exp>Date.now())return g.t;
-const r=await fetch(phoneBase()+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({email:process.env.ACEFONE_EMAIL,password:process.env.ACEFONE_PASSWORD}),signal:AbortSignal.timeout(8000)});
+const r=await fetch(phoneBase()+'/v1/auth/login',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({login_id:process.env.ACEFONE_EMAIL,email:process.env.ACEFONE_EMAIL,password:process.env.ACEFONE_PASSWORD}),signal:AbortSignal.timeout(8000)});
 const j=await r.json().catch(()=>({}));const t=j.access_token||j.token||(j.data&&(j.data.access_token||j.data.token));
 if(!r.ok||!t)throw new Error('Acefone sign-in failed. Check the Acefone login saved in the host settings');
 globalThis.__acT={t,exp:Date.now()+50*60*1000};return t;}
