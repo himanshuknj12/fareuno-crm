@@ -325,7 +325,7 @@ r=await fetch(phoneBase()+'/v1/click_to_call',{method:'POST',headers:{'content-t
 if(!r.ok||j.success===false)return J(502,{error:'Acefone said: '+String(j.message||('error '+r.status)).slice(0,160)});
 db.calls=db.calls||[];const c={id:'cl'+rid(4),uuid:'',ref:String(j.ref_id||'').slice(0,80),dir:'out',cust:num,agentNo:ag0,user:me.id,userName:me.name,state:'dialing',start:new Date().toISOString(),bookingId:bk?bk.id:(bkByPhone(db,num)||{}).id||'',logged:false};db.calls.unshift(c);if(db.calls.length>1500)db.calls.length=1500;
 if(bk)note(bk,'Call started to +'+num+' (your phone rings first, then the customer)','system',me);
-await save(db);return J(200,{ok:true,id:c.id});}
+await save(db);return J(200,{ok:true,id:c.id,agent:String(ag0).replace(/.(?=.{3})/g,'*'),msg:String(j.message||'').slice(0,120),ref:String(j.ref_id||'').slice(0,40)});}
 return J(404,{error:'Not found'});}
 if(p[0]==='users'){if(!adm)return J(403,{error:'Admin only'});
 if(!p[1]&&m==='GET')return J(200,db.users.map(u=>Object.assign(pub(u),{bank:u.bank||null})));
