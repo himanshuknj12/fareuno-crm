@@ -48,6 +48,7 @@ if(Array.isArray(it.rentals))return it.rentals.map(x=>carCard(x,f)).join('');
 if(Array.isArray(it.cruises))return it.cruises.map(x=>cruiseCard(x,f)).join('');
 return '';}
 function itinBlock(bk,ev){
+if(ev&&ev.noItin)return '';
 if(ev&&ev.newItinerary)return `<p><b>Current itinerary</b></p>${itinHtml(bk.itinerary,'full')}<p><b>New itinerary</b></p>${itinHtml(ev.newItinerary,'full')}`;
 if(ev&&ev.same)return `<p>The itinerary stays the same.</p>${itinHtml(bk.itinerary,'full')}`;
 return itinHtml(bk.itinerary,'full');}
@@ -110,16 +111,16 @@ const mkCookie=(db,u)=>{const v=u.id+'.'+(Date.now()+6048e5);return 'crm_s='+v+'
 const getUser=(db,req)=>{const c=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('crm_s='));if(!c)return null;const[id,exp,sig]=c.slice(6).split('.');if(!sig||+exp<Date.now()||sign(db,id+'.'+exp)!==sig)return null;return db.users.find(x=>x.id===id&&x.active)||null;};
 const pub=u=>({id:u.id,name:u.name,email:u.email,role:u.role,podEnabled:!!u.podEnabled,active:u.active,dept:u.dept||''});
 const origin=req=>'https://'+(req.headers['x-forwarded-host']||req.headers.host);
-async function mail(to,subject,html){
+async function mail(to,subject,html,att){
 if(!process.env.SMTP_PASS)return 'not_configured';
 const user=process.env.SMTP_USER||'support@fareuno.com',port=+(process.env.SMTP_PORT||465);
 const T=TT[(html.split('<!--t:')[1]||'').split('-->')[0]]||TT.flight;
 const raw=html.indexOf('<!--raw-->')===0;const body=raw?html.slice(10):`<div style='background:#eef2f5;padding:20px;font-family:Arial,sans-serif'><table role='presentation' width='100%' style='max-width:640px;margin:auto;background:#fff;border-radius:10px;overflow:hidden'><tr><td style='background:#0b3d5c;color:#fff;padding:18px 22px;font-size:20px;font-weight:bold'><span style='font-size:28px'>${T[0]}</span>&nbsp; ${T[1]}</td></tr><tr><td style='padding:22px;color:#1c2630;font-size:15px;line-height:1.5'>${html}</td></tr><tr><td style='background:#f4f6f8;color:#667;font-size:12px;padding:12px 22px'>Fareuno Support</td></tr></table></div>`;
-try{const t=require('nodemailer').createTransport({host:process.env.SMTP_HOST||'smtp.hostinger.com',port,secure:port===465,auth:{user,pass:process.env.SMTP_PASS}});await t.sendMail({from:'Fareuno Support <'+user+'>',to,subject,html:body});return 'sent';}catch(e){return 'failed: '+e.message;}}
+try{const t=require('nodemailer').createTransport({host:process.env.SMTP_HOST||'smtp.hostinger.com',port,secure:port===465,auth:{user,pass:process.env.SMTP_PASS}});await t.sendMail({from:'Fareuno Support <'+user+'>',to,subject,html:body,attachments:(att||[]).map(x=>({filename:x.name,content:x.data,contentType:x.type}))});return 'sent';}catch(e){return 'failed: '+e.message;}}
 const sumHtml=(bk,mco,ev)=>`<!--t:${bk.type}--><table role='presentation' width='100%' style='border:1px solid #dde4ea;border-collapse:collapse;font-size:14px'><tr><td style='padding:8px'><b>Booking ${bk.id}</b></td><td style='padding:8px;text-align:right'>${bk.type}</td></tr>${(bk.passengers||[]).map(p=>`<tr><td colspan='2' style='padding:4px 8px'>Passenger: ${esc(p.name)}</td></tr>`).join('')}${bk.itinerary?'':`<tr><td colspan='2' style='padding:8px;white-space:pre-wrap'>${esc(bk.details)}</td></tr>`}<tr><td style='padding:8px'>Base ${money(bk.baseAmount)} &middot; ${mco} ${money(bk.mco)}</td><td style='padding:8px;text-align:right'><b>Total ${money(bk.total)}</b></td></tr></table>${itinBlock(bk,ev)}`;
 
 function authMail(bk,a,lab,amt,link,mco,ev){
-const trips=(bk.itinerary&&bk.itinerary.trips)||[];const t0=trips[0],lg=t0&&t0.legs&&t0.legs.length?t0.legs:null;
+const trips=a.trips||(bk.itinerary&&bk.itinerary.trips)||[];const t0=trips[0],lg=t0&&t0.legs&&t0.legs.length?t0.legs:null;
 const first=String(bk.customerName||'').split(' ')[0]||'there';
 const route=lg?`<table role='presentation' width='100%' style='margin-top:14px'><tr><td style='width:25%'><div style='font-size:34px;font-weight:800;line-height:1;color:#fff'>${esc(lg[0].depCode)}</div><div style='font-size:12px;color:#cfe3f1'>${esc(t0.from||lg[0].depAirport)}</div></td><td style='text-align:center'><div style='border-top:2px dashed #f7b500'></div></td><td style='width:25%;text-align:right'><div style='font-size:34px;font-weight:800;line-height:1;color:#fff'>${esc(lg[lg.length-1].arrCode)}</div><div style='font-size:12px;color:#cfe3f1'>${esc(t0.to||lg[lg.length-1].arrAirport)}</div></td></tr></table>`:'';
 const tile=(k,v,sub,bg,kc)=>`<td style='background:${bg};border-radius:10px;padding:12px 14px;vertical-align:top'><div style='font-size:11px;letter-spacing:.06em;color:${kc};font-weight:700'>${k}</div><div style='font-weight:800;margin-top:4px;font-size:${k==='TOTAL'?'20':'15'}px;color:#0a2540'>${v}</div><div style='font-size:12px;color:#4d5a69'>${sub}</div></td>`;
@@ -131,7 +132,84 @@ else tl.push(tile('FOR',esc(first),esc((bk.passengers||[]).length+' passenger'+(
 const l4=bk.billing&&bk.billing.last4;
 tl.push(tile('TOTAL',amt?money(amt):'No charge',l4?'Card ending '+esc(l4):esc(lab),'#fff7de','#6b4a00'));
 const head=lab==='New booking'?'One tap and your booking is confirmed':'Your approval is needed: '+esc(lab);
-return `<!--raw--><div style='background:#e9eef3;padding:20px;font-family:Arial,sans-serif'><table role='presentation' width='100%' style='max-width:640px;margin:auto;background:#fff;border-radius:14px;overflow:hidden;color:#1c2630'><tr><td style='background:#0a2540;padding:22px 26px;color:#fff'><table role='presentation' width='100%'><tr><td style='font-size:18px;font-weight:800;color:#fff'>Fareuno</td><td style='text-align:right;font-size:12px;color:#cfe3f1;letter-spacing:.08em'>${esc(bk.id)}</td></tr></table><div style='font-size:24px;font-weight:800;line-height:1.25;margin-top:12px'>${head}</div>${route}</td></tr><tr><td style='padding:24px 26px;font-size:15px;line-height:1.55'><p style='margin:0 0 14px'>Hi ${esc(first)}, ${lab==='New booking'?'we are holding your booking. To issue it we need your OK':'we need your OK'} ${amt?'to charge '+money(amt):'on this request'}.</p>${a.message?`<p style='margin:0 0 14px;background:#f4f7fa;border-radius:10px;padding:10px 14px'>${esc(a.message)}</p>`:''}<table role='presentation' width='100%' style='border-collapse:separate;border-spacing:8px 0;margin:0 0 18px'><tr>${tl.join('')}</tr></table><table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'><tr><td align='center' bgcolor='#f7b500' style='background:#f7b500;border-radius:12px'><a href='${link}' target='_blank' rel='noopener' style='display:block;padding:16px 10px;font-family:Arial,sans-serif;font-size:16px;font-weight:800;color:#0a2540;text-decoration:none'><span style='color:#0a2540;text-decoration:none'>${amt?'Confirm and authorize '+money(amt):'Review and respond'}</span></a></td></tr></table><p style='text-align:center;margin:12px 0 10px;font-size:14px'><a href='${link}' target='_blank' rel='noopener' style='color:#0a5aa0;font-weight:bold'>Something looks wrong? Decline or ask a question</a></p><p style='text-align:center;margin:0 0 18px;font-size:12px;color:#4d5a69;word-break:break-all'>Button not working? Copy this link into your browser:<br><a href='${link}' style='color:#0a5aa0'>${link}</a></p><table role='presentation' width='100%' style='border-top:1px solid #e5eaee'><tr><td style='padding-top:14px;font-size:13px;line-height:1.55;color:#4d5a69'><b style='color:#0a2540'>Safe by design.</b> This private link is only for you. We store only the last 4 digits of your card and record the time and location of your response. We will never email you asking for card numbers or security codes.</td></tr></table><div style='margin-top:22px;font-size:13px;font-weight:bold;color:#0a2540'>Full details</div>${sumHtml(bk,mco,ev)}</td></tr><tr><td style='background:#0a2540;padding:14px 26px;font-size:12px;color:#cfe3f1'>Fareuno &middot; support@fareuno.com</td></tr></table></div>`;}
+return `<!--raw--><div style='background:#e9eef3;padding:20px;font-family:Arial,sans-serif'><table role='presentation' width='100%' style='max-width:640px;margin:auto;background:#fff;border-radius:14px;overflow:hidden;color:#1c2630'><tr><td style='background:#0a2540;padding:22px 26px;color:#fff'><table role='presentation' width='100%'><tr><td style='font-size:18px;font-weight:800;color:#fff'>Fareuno</td><td style='text-align:right;font-size:12px;color:#cfe3f1;letter-spacing:.08em'>${esc(bk.id)}</td></tr></table><div style='font-size:24px;font-weight:800;line-height:1.25;margin-top:12px'>${head}</div>${route}</td></tr><tr><td style='padding:24px 26px;font-size:15px;line-height:1.55'><p style='margin:0 0 14px'>Hi ${esc(first)}, ${lab==='New booking'?'we are holding your booking. To issue it we need your OK':'we need your OK'} ${amt?'to charge '+money(amt):'on this request'}.</p>${a.message?`<p style='margin:0 0 14px;background:#f4f7fa;border-radius:10px;padding:10px 14px;white-space:pre-wrap'>${esc(a.message)}</p>`:''}<table role='presentation' width='100%' style='border-collapse:separate;border-spacing:8px 0;margin:0 0 18px'><tr>${tl.join('')}</tr></table>${a.itinHtml||''}<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'><tr><td align='center' bgcolor='#f7b500' style='background:#f7b500;border-radius:12px'><a href='${link}' target='_blank' rel='noopener' style='display:block;padding:16px 10px;font-family:Arial,sans-serif;font-size:16px;font-weight:800;color:#0a2540;text-decoration:none'><span style='color:#0a2540;text-decoration:none'>${amt?'Confirm and authorize '+money(amt):'Review and respond'}</span></a></td></tr></table><p style='text-align:center;margin:12px 0 10px;font-size:14px'><a href='${link}' target='_blank' rel='noopener' style='color:#0a5aa0;font-weight:bold'>Something looks wrong? Decline or ask a question</a></p><p style='text-align:center;margin:0 0 18px;font-size:12px;color:#4d5a69;word-break:break-all'>Button not working? Copy this link into your browser:<br><a href='${link}' style='color:#0a5aa0'>${link}</a></p><table role='presentation' width='100%' style='border-top:1px solid #e5eaee'><tr><td style='padding-top:14px;font-size:13px;line-height:1.55;color:#4d5a69'><b style='color:#0a2540'>Safe by design.</b> This private link is only for you. We store only the last 4 digits of your card and record the time and location of your response. We will never email you asking for card numbers or security codes.</td></tr></table><div style='margin-top:22px;font-size:13px;font-weight:bold;color:#0a2540'>Full details</div>${sumHtml(bk,mco,ev)}</td></tr><tr><td style='background:#0a2540;padding:14px 26px;font-size:12px;color:#cfe3f1'>Fareuno &middot; support@fareuno.com</td></tr></table></div>`;}
+/* ---------- Workflow: action -> email draft -> authorization -> payment ---------- */
+const WF=[
+{k:'new_booking',l:'New Booking',pay:1},{k:'change',l:'Changes',pay:1},{k:'pax_add',l:'Passenger Add',pay:1},
+{k:'cancel_credit',l:'Cancel for Credit',pay:1},{k:'cancel_refund',l:'Cancel for Refund',pay:1},
+{k:'seat',l:'Seat Assignment',pay:1,only:['flight']},{k:'baggage',l:'Baggage',pay:1,only:['flight']},
+{k:'insurance',l:'Travel Insurance',pay:1},{k:'bag_protect',l:'Baggage Protection',pay:1,only:['flight']},
+{k:'ancillary',l:'Ancillary Services',pay:1},
+{k:'chargeback',l:'Chargeback Email',pay:0},{k:'callback',l:'Callback Email Request',pay:0},
+{k:'boarding',l:'Boarding Passes',pay:0,only:['flight','cruise']},{k:'confirmation',l:'Booking Confirmation',pay:0}];
+const wfDefs=type=>WF.filter(d=>!d.only||d.only.includes(type)).map(d=>({k:d.k,l:d.l,pay:d.pay}));
+function wfDefault(bk,d,c){
+const f=String(bk.customerName||'').split(' ')[0]||'there',hi='Hello '+f+',\n\n',det=c.detail?'\n\nDetails: '+c.detail:'',A=c.amt?money(c.amt):'';
+const ask=w=>hi+w+det+'\n\n'+(c.amt?'The amount for this request is '+A+'. ':'There is no charge for this request. ')+'Please review everything and confirm with the button in this email'+(c.amt?'. After you approve, we will send you a secure payment link.':'.');
+switch(d.k){
+case 'new_booking':return hi+'Thank you for choosing Fareuno. We are holding booking '+bk.id+' for you and need your approval to issue it.'+det+'\n\n'+(c.amt?'The total is '+A+'. ':'')+'Please review the details and confirm with the button in this email'+(c.amt?'. After you approve, we will send you a secure payment link.':'.');
+case 'change':return ask('As requested, here is the change to booking '+bk.id+((c.fee||c.diff)?' (change fee '+money(c.fee)+', fare difference '+money(c.diff)+')':'')+'.');
+case 'pax_add':return ask('We can add '+((c.pax&&c.pax.name)||'the new passenger')+' to booking '+bk.id+'.');
+case 'cancel_credit':return ask('We can cancel booking '+bk.id+' and keep its value as a future travel credit'+(c.creditAmt?' of '+money(c.creditAmt):'')+'.');
+case 'cancel_refund':return ask('We can cancel booking '+bk.id+' and request your refund under the fare rules'+(c.refundAmt?' (expected refund '+money(c.refundAmt)+')':'')+'.');
+case 'seat':return ask('We can arrange seat assignment for booking '+bk.id+'.');
+case 'baggage':return ask('We can add baggage to booking '+bk.id+'.');
+case 'insurance':return ask('We can add travel insurance to booking '+bk.id+'.');
+case 'bag_protect':return ask('We can add baggage protection to booking '+bk.id+'.');
+case 'ancillary':return ask('We can add the following extra service to booking '+bk.id+'.');
+case 'chargeback':return hi+'We are writing about a payment dispute (chargeback) linked to booking '+bk.id+'.'+det+'\n\nPlease reply to this email or call us so we can look into it with you and resolve it quickly. Your booking details are included below for reference.';
+case 'callback':return hi+'We would like to speak with you about booking '+bk.id+'.'+det+'\n\nPlease reply with the phone number and the best day and time to call you, and we will call you then.';
+case 'boarding':return hi+'Your boarding passes for booking '+bk.id+' are included with this email.'+det+'\n\nPlease check the names and flight times, carry a valid ID or passport, and arrive at the airport early.';
+case 'confirmation':return hi+'Your booking '+bk.id+' is confirmed. The details are below. Please keep this email for your records.'+det;}
+return hi+det;}
+function wfSubject(bk,d){const id=bk.id;
+if(d.pay)return d.k==='new_booking'?'Fareuno: new booking authorization '+id:'Fareuno: '+d.l+' - authorization needed for booking '+id;
+return {chargeback:'Fareuno: regarding booking '+id,callback:'Fareuno: please tell us a good time to call (booking '+id+')',boarding:'Fareuno: your boarding passes for booking '+id,confirmation:'Fareuno: booking confirmation '+id}[d.k];}
+const wfParas=t=>String(t||'').split(/\n{2,}/).map(x=>`<p style='margin:0 0 14px'>${esc(x).split('\n').join('<br>')}</p>`).join('');
+function wfPlainMail(bk,d,body,itin){
+return `<!--raw--><div style='background:#e9eef3;padding:20px;font-family:Arial,sans-serif'><table role='presentation' width='100%' style='max-width:640px;margin:auto;background:#fff;border-radius:14px;overflow:hidden;color:#1c2630'><tr><td style='background:#0a2540;padding:20px 26px;color:#fff'><table role='presentation' width='100%'><tr><td style='font-size:18px;font-weight:800;color:#fff'>Fareuno</td><td style='text-align:right;font-size:12px;color:#cfe3f1;letter-spacing:.08em'>${esc(bk.id)}</td></tr></table><div style='font-size:22px;font-weight:800;margin-top:10px;color:#fff'>${esc(d.l)}</div></td></tr><tr><td style='padding:24px 26px;font-size:15px;line-height:1.55'>${wfParas(body)}${itin||''}<p style='margin:18px 0 0;color:#4d5a69;font-size:13px'>Fareuno Support<br>Reply to this email or contact support@fareuno.com</p></td></tr></table></div>`;}
+function wfClean(bk,b,d){
+const o={},c={};
+c.detail=String(b.detail||'').trim().slice(0,600);
+const mode=['none','same','new'].includes(b.itinMode)?b.itinMode:'none';o.mode=mode;
+if(mode==='same'&&!bk.itinerary)throw new Error('This booking has no saved itinerary. Choose "No itinerary" or add a new one');
+if(mode==='new'){if(!b.newItinerary)throw new Error('Paste and format the new itinerary first, or choose another itinerary option');o.newItin=cleanIt(b.newItinerary,bk.type);}
+if(d.pay){
+c.noPay=!!b.noPay;c.reason=String(b.noPayReason||'').trim().slice(0,300);
+if(c.noPay&&c.reason.length<5)throw new Error('Give a short reason for not charging payment');
+if(d.k==='change'){c.fee=num(b.fee);c.diff=num(b.diff);}
+let amt=num(b.amount);
+if((b.amount===''||b.amount==null)){amt=d.k==='change'?num(c.fee+c.diff):d.k==='new_booking'?num(bk.total):0;}
+if(amt<0)throw new Error('Amounts cannot be negative');
+if(c.noPay)amt=0;else if(!(amt>0))throw new Error('Enter the amount to charge, or tick "Do not charge payment" and give a reason');
+c.amt=amt;
+if(d.k==='pax_add'){const pn=String((b.pax&&b.pax.name)||'').trim();if(pn.length<2)throw new Error('Enter the new passenger name');const today=new Date().toISOString().slice(0,10);const dob=String((b.pax&&b.pax.dob)||'');if(dob&&dob>today)throw new Error('Date of birth cannot be in the future');c.pax={name:pn.slice(0,80),dob:dob.slice(0,10),gender:['Male','Female','Unspecified'].includes(b.pax&&b.pax.gender)?b.pax.gender:'Unspecified'};}
+if(d.k==='cancel_credit')c.creditAmt=num(b.creditAmt);
+if(d.k==='cancel_refund')c.refundAmt=num(b.refundAmt);
+}else{
+c.amt=0;
+if(d.k==='chargeback'){c.cbAmt=num(b.cbAmount);c.mark=!!b.markChargeback;}
+if(d.k==='callback')c.detail=c.detail;
+const at=Array.isArray(b.attachments)?b.attachments.slice(0,3):[];let tot=0;
+o.att=at.map(x=>{const buf=Buffer.from(String((x&&x.data)||''),'base64');tot+=buf.length;if(tot>3*1024*1024)throw new Error('Attachments are too large (3 MB in total)');const nm=String((x&&x.name)||'file').replace(/[^A-Za-z0-9 ._-]/g,'').slice(0,80)||'file';return{name:nm,type:String((x&&x.type)||'application/octet-stream').slice(0,80),data:buf};});
+}
+const body=String(b.body||'').trim().slice(0,3000)||wfDefault(bk,d,c);
+return{c,o,body,subject:wfSubject(bk,d)};}
+function wfEmail(bk,d,z,link,mco,ev){
+const it=z.o.mode==='same'?'<p style="margin:0 0 6px"><b>Itinerary</b></p>'+itinHtml(bk.itinerary,'full'):z.o.mode==='new'?'<p style="margin:0 0 6px"><b>New itinerary</b></p>'+itinHtml(z.o.newItin,'full'):'';
+if(d.pay){const a={message:z.body.replace(/^Hello[^\n]*,\s*\n+/,''),itinHtml:it?'<div style="margin:0 0 18px">'+it+'</div>':'',trips:z.o.mode==='none'?[]:z.o.mode==='new'?((z.o.newItin&&z.o.newItin.trips)||[]):undefined};return authMail(bk,a,d.k==='new_booking'?'New booking':d.l,z.c.amt,link,mco,ev);}
+return wfPlainMail(bk,d,z.body,it);}
+function wfOnAuth(bk,a,d){
+const w=(bk.workflows||[]).find(x=>x.id===a.wfId);if(!w)return;
+w.authStatus=d;w.authAt=new Date().toISOString();
+if(d!=='approved')return;
+if(!w.noPay&&!w.waived&&w.amount>0)bk.extraDue=num((bk.extraDue||0)+w.amount);
+if(w.k==='pax_add'&&w.pax){(bk.passengers=bk.passengers||[]).push(w.pax);note(bk,'Passenger added after approval: '+w.pax.name,'system');}
+if(w.k==='cancel_credit'||w.k==='cancel_refund'){bk.status='Cancelled';if(w.k==='cancel_credit'&&w.creditAmt>0){bk.credit=num((bk.credit||0)+w.creditAmt);note(bk,'Future credit added: '+money(w.creditAmt),'system');}note(bk,'Booking cancelled after approval ('+w.label+')','system');}
+}
+function wfView(db,bk,req){return (bk.workflows||[]).map(w=>{const a=db.auths.find(x=>x.wfId===w.id);const u=p=>Number(p.usd!=null?p.usd:p.amount)||0;const ps=(bk.payments||[]).filter(p=>p.wf===w.id);const paid=num(ps.filter(p=>p.status==='paid').reduce((n,p)=>n+u(p),0)),open=num(ps.filter(p=>p.status==='pending'||p.status==='awaiting').reduce((n,p)=>n+u(p),0));
+return Object.assign({},w,{newHtml:w.newItinerary?itinHtml(w.newItinerary,'full'):'',auth:a?{status:a.status,sentAt:a.sentAt,sentTo:a.sentTo,emailStatus:a.emailStatus,link:origin(req)+'/a/'+a.token,response:a.response?{name:a.response.name,at:a.response.at,ip:a.response.ip,city:a.response.city,region:a.response.region,country:a.response.country}:null}:null,paid,open,left:num(Math.max(0,(w.waived?0:w.amount)-paid-open))});});}
+
 module.exports=async(req,res)=>{try{await h(req,res)}catch(e){console.error(e);res.status(500).json({error:e.message||'Server error'})}};
 module.exports._t={itinHtml,cleanIt,sysFor,authMail,sumHtml};
 
@@ -159,6 +237,7 @@ if(d==='approved'&&name.length<2)return J(400,{error:'Please type your full name
 const H=req.headers,dec=s=>{try{return decodeURIComponent(s||'')}catch(e){return s||''}};
 a.status=d;a.response={decision:d,name,at:new Date().toISOString(),ip,city:dec(H['x-vercel-ip-city']),region:H['x-vercel-ip-country-region']||'',country:H['x-vercel-ip-country']||'',ua:String(H['user-agent']||'').slice(0,200)};
 if(ev)ev.authStatus=d;
+wfOnAuth(bk,a,d);
 note(bk,'Customer '+d+' the authorization: '+a.purpose+' (IP '+ip+')','system');
 if(d==='approved'&&ev&&ev.newItinerary){(bk.itineraryHistory=bk.itineraryHistory||[]).push({at:a.response.at,itinerary:bk.itinerary});bk.itinerary=ev.newItinerary;note(bk,'Itinerary updated to the approved new itinerary','system');}
 await save(db);
@@ -279,7 +358,7 @@ let it=null;if(b.itinerary){try{it=cleanIt(b.itinerary,b.type);}catch(e){return 
 const S=k=>String(bl[k]||'').slice(0,120);
 const bs=num(b.baseAmount),mc=num(b.mco);const bk={id:'ITN-'+(++db.seq),type:b.type,customerName:String(b.customerName).trim(),customerEmail:String(b.customerEmail).trim().toLowerCase(),customerPhone:b.customerPhone||'',details:b.details||'',itinerary:it,itineraryRaw:String(b.itineraryRaw||'').slice(0,12000),passengers:ps,billing:{sameAsPassenger:!!bl.same,name:S('name'),cardType:S('cardType'),last4:l4,street:S('street'),apt:S('apt'),city:S('city'),state:S('state'),zip:S('zip'),country:S('country')},baseAmount:bs,mco:mc,total:num(bs+mc),paymentRef:b.paymentRef||'',status:'Booked',credit:0,events:[],comments:[],pod:null,createdBy:me.name,createdAt:new Date().toISOString()};note(bk,'Booking created ('+b.type+', total '+money(bk.total)+')','system',me);db.bookings.unshift(bk);await save(db);return J(200,Object.assign({},bk,{token:tok(db,bk.id)}));}
 const bk=db.bookings.find(x=>x.id===p[1]);if(!bk)return J(404,{error:'Booking not found'});
-if(!p[2]&&m==='GET')return J(200,Object.assign({},bk,{token:tok(db,bk.id),types:ATY[bk.type],itinBrief:itinHtml(bk.itinerary,'brief'),itinFull:itinHtml(bk.itinerary,'full'),events:bk.events.map(e=>Object.assign({},e,{newHtml:e.newItinerary?itinHtml(e.newItinerary,'full'):''})),auths:db.auths.filter(a=>a.bookingId===bk.id).map(a=>Object.assign({},a,{link:origin(req)+'/a/'+a.token}))}));
+if(!p[2]&&m==='GET')return J(200,Object.assign({},bk,{token:tok(db,bk.id),types:ATY[bk.type],wfDefs:wfDefs(bk.type),workflows:wfView(db,bk,req),itinBrief:itinHtml(bk.itinerary,'brief'),itinFull:itinHtml(bk.itinerary,'full'),events:bk.events.map(e=>Object.assign({},e,{newHtml:e.newItinerary?itinHtml(e.newItinerary,'full'):''})),auths:db.auths.filter(a=>a.bookingId===bk.id).map(a=>Object.assign({},a,{link:origin(req)+'/a/'+a.token}))}));
 if(p[2]==='comments'&&m==='POST'){const t=String(b.text||'').trim();if(t.length<3)return J(400,{error:'Comment is too short'});note(bk,t,'agent',me);await save(db);return J(200,{ok:true,comments:bk.comments});}
 if(!p[2]&&m==='PATCH'){if('paymentRef'in b){bk.paymentRef=String(b.paymentRef);note(bk,'Payment reference updated: '+bk.paymentRef,'system',me);}await save(db);return J(200,bk);}
 if(p[2]==='events'&&m==='POST'){if(!['change','cancellation','future_credit','chargeback'].includes(b.kind))return J(400,{error:'Invalid event type'});
@@ -295,5 +374,33 @@ const a={token:rid(24),bookingId:bk.id,eventId:ev.id,purpose:lab,amount:amt,mess
 const link=origin(req)+'/a/'+a.token;
 a.emailStatus=await mail(bk.customerEmail,(lab==='New booking'?'Fareuno: new booking authorization ':'Fareuno: authorization needed for booking ')+bk.id,authMail(bk,a,lab,amt,link,mco,ev));
 note(bk,'Authorization requested: '+lab+' '+money(amt)+' (email: '+a.emailStatus+')','system',me);await save(db);return J(200,Object.assign({},a,{link}));}
+if(p[2]==='workflow'){
+const defOf=k=>wfDefs(bk.type).find(x=>x.k===k);
+if(p[3]==='preview'&&m==='POST'){const d=defOf(String(b.action||''));if(!d)return J(400,{error:'Choose an action from the Workflow list'});let z;try{z=wfClean(bk,b,d);}catch(e){return J(400,{error:e.message});}
+const ev={noItin:z.o.mode==='none',same:z.o.mode==='same',newItinerary:z.o.mode==='new'?z.o.newItin:null};
+return J(200,{subject:z.subject,body:z.body,pay:d.pay,amount:z.c.amt,html:wfEmail(bk,d,z,'#',mco,ev),to:bk.customerEmail});}
+if(!p[3]&&m==='POST'){const d=defOf(String(b.action||''));if(!d)return J(400,{error:'Choose an action from the Workflow list'});if(!bk.customerEmail)return J(400,{error:'This booking has no customer email'});if(bk.status==='Cancelled'&&d.pay)return J(400,{error:'This booking is already cancelled'});
+let z;try{z=wfClean(bk,b,d);}catch(e){return J(400,{error:e.message});}
+const now=new Date().toISOString();
+const w={id:'w'+rid(3),k:d.k,label:d.l,pay:d.pay,amount:z.c.amt||0,noPay:!!z.c.noPay,noPayReason:z.c.reason||'',fee:z.c.fee||0,diff:z.c.diff||0,pax:z.c.pax||null,creditAmt:z.c.creditAmt||0,refundAmt:z.c.refundAmt||0,detail:z.c.detail,itinMode:z.o.mode,newItinerary:z.o.mode==='new'?z.o.newItin:null,body:z.body,subject:z.subject,by:me.name,at:now,sentTo:bk.customerEmail};
+(bk.workflows=bk.workflows||[]).push(w);
+if(d.pay){
+const ev={id:'e'+rid(3),kind:'workflow',label:d.l,amount:w.amount,note:z.c.detail||'',by:me.name,at:now,authStatus:'pending',noItin:z.o.mode==='none',same:z.o.mode==='same'};if(z.o.mode==='new')ev.newItinerary=z.o.newItin;if(d.k==='change'){ev.fee=w.fee;ev.diff=w.diff;}
+bk.events.push(ev);
+const a={token:rid(24),bookingId:bk.id,eventId:ev.id,wfId:w.id,purpose:d.l,amount:w.amount,message:z.body,status:'pending',requestedBy:me.name,sentTo:bk.customerEmail,sentAt:now};db.auths.push(a);
+const link=origin(req)+'/a/'+a.token;
+a.emailStatus=await mail(bk.customerEmail,z.subject,authMail(bk,a,d.k==='new_booking'?'New booking':d.l,w.amount,link,mco,ev));w.emailStatus=a.emailStatus;
+note(bk,'Workflow: '+d.l+' authorization email sent'+(w.noPay?' (no payment will be charged: '+w.noPayReason+')':' for '+money(w.amount))+' (email: '+a.emailStatus+')','system',me);
+}else{
+w.emailStatus=await mail(bk.customerEmail,z.subject,wfEmail(bk,d,z,'',mco,null),z.o.att);w.attachments=z.o.att.map(x=>x.name);
+if(d.k==='chargeback'){if(z.c.cbAmt>0||z.c.mark){bk.events.push({id:'e'+rid(3),kind:'chargeback',label:'Chargeback',amount:z.c.cbAmt,note:z.c.detail||'',by:me.name,at:now});if(z.c.mark)bk.status='Chargeback';}}
+note(bk,'Workflow: '+d.l+' email sent to '+bk.customerEmail+(w.attachments.length?' with '+w.attachments.length+' attachment(s)':'')+(z.o.mode!=='none'?' with itinerary':'')+' (email: '+w.emailStatus+')','system',me);
+}
+await save(db);return J(200,{id:w.id,emailStatus:w.emailStatus});}
+if(p[3]&&p[4]==='waive'&&m==='POST'){const w=(bk.workflows||[]).find(x=>x.id===p[3]);if(!w||!w.pay)return J(404,{error:'Workflow item not found'});if(w.waived)return J(400,{error:'Payment is already waived'});const r=String(b.reason||'').trim();if(r.length<5)return J(400,{error:'Give a short reason (at least 5 characters)'});
+const hasPay=(bk.payments||[]).some(x=>x.wf===w.id&&['paid','pending','awaiting'].includes(x.status));if(hasPay)return J(400,{error:'A payment is already started for this item. Cancel it first'});
+w.waived={reason:r.slice(0,300),by:me.name,at:new Date().toISOString()};if(w.authStatus==='approved'&&!w.noPay&&w.amount>0)bk.extraDue=Math.max(0,num((bk.extraDue||0)-w.amount));
+note(bk,'Workflow: payment waived for '+w.label+' ('+money(w.amount)+'). Reason: '+w.waived.reason,'system',me);await save(db);return J(200,{ok:true});}
+return J(404,{error:'Not found'});}
 if(p[2]==='pod'&&m==='PUT'){if(!(adm||me.podEnabled))return J(403,{error:'Proof of delivery is not enabled for your account'});bk.pod={delivered:!!b.delivered,note:String(b.note||''),by:me.name,at:new Date().toISOString()};note(bk,'Proof of delivery '+(bk.pod.delivered?'marked delivered':'unmarked'),'system',me);await save(db);return J(200,bk.pod);}}
 return J(404,{error:'Not found'});}

@@ -39,9 +39,9 @@ if(q.action==='create'){
 if(!['paypal','payglocal'].includes(q.gateway)||!['invoice','terminal'].includes(q.method))return res.status(400).json({error:'Choose a gateway and a method'});
 if(q.gateway==='payglocal')return res.status(400).json({error:'Use the PayGlocal function for PayGlocal payments'});
 const amt=r2(q.amount);if(!(amt>0))return res.status(400).json({error:'Enter an amount'});
-const due=r2(bk.total-sum(p=>p.status==='paid'||p.status==='pending'||p.status==='awaiting'));
+const due=r2(bk.total+(Number(bk.extraDue)||0)-sum(p=>p.status==='paid'||p.status==='pending'||p.status==='awaiting'));
 if(amt>due+0.005)return res.status(400).json({error:'That is more than the balance still due ('+money(due)+')'});
-const p={id:'p'+rid(3),gateway:'paypal',method:q.method,amount:amt,currency:CUR,usd:amt,status:'pending',note:String(q.note||'').slice(0,200),by:me.name,at:new Date().toISOString()};
+const p={id:'p'+rid(3),gateway:'paypal',method:q.method,amount:amt,currency:CUR,usd:amt,status:'pending',note:String(q.note||'').slice(0,200),wf:((bk.workflows||[]).find(w=>w.id===q.wf)||{}).id,by:me.name,at:new Date().toISOString()};
 if(q.method==='terminal'){p.status='awaiting';p.link=VT();}
 else{
 if(!bk.customerEmail)return res.status(400).json({error:'The booking has no customer email'});

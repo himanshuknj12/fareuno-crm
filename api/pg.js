@@ -93,9 +93,9 @@ const cur=String(q.currency||'USD');if(!CURS.includes(cur))return res.status(400
 const amt=r2(q.amount),eq=cur==='USD'?amt:r2(q.usd);
 if(!(amt>0))return res.status(400).json({error:'Enter an amount'});
 if(!(eq>0))return res.status(400).json({error:'Enter the equivalent amount in USD'});
-const due=r2(bk.total-sum(p=>p.status==='paid'||p.status==='pending'||p.status==='awaiting'));
+const due=r2(bk.total+(Number(bk.extraDue)||0)-sum(p=>p.status==='paid'||p.status==='pending'||p.status==='awaiting'));
 if(eq>due+0.005)return res.status(400).json({error:'That is more than the balance still due ('+money(due)+')'});
-const p={id:'p'+rid(3),gateway:'payglocal',method:q.method,amount:amt,currency:cur,usd:eq,status:'pending',note:String(q.note||'').slice(0,200),by:me.name,at:new Date().toISOString()};
+const p={id:'p'+rid(3),gateway:'payglocal',method:q.method,amount:amt,currency:cur,usd:eq,status:'pending',note:String(q.note||'').slice(0,200),wf:((bk.workflows||[]).find(w=>w.id===q.wf)||{}).id,by:me.name,at:new Date().toISOString()};
 if(q.method==='terminal'){p.status='awaiting';p.link=GCC();}
 else{
 if(!ready())return res.status(400).json({error:'PayGlocal is not fully set up (a setting is missing in the host)'});
