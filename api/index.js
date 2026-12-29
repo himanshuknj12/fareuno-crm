@@ -80,17 +80,21 @@ if(type!=='flight')return {[k]:it[k].slice(0,6).map(x=>({...x,image:String(x.ima
 it.trips=it.trips.slice(0,6).map(t=>({...t,legs:(Array.isArray(t.legs)?t.legs:[]).slice(0,8),layovers:Array.isArray(t.layovers)?t.layovers:[]}));if(!it.trips.every(t=>t.legs.length))throw new Error('A trip has no flights');return {trips:it.trips};}
 
 /* ---------- storage, auth, email ---------- */
+let DBC={name:null,text:null},SAVES=0;
 async function load(){
 const b=await blob();let db=null;
 const NF=e=>/NotFound/i.test(String(e&&(e.name||(e.constructor&&e.constructor.name))));
-try{const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();if(f){const r=await b.get(f,{access:'private'});if(r&&r.stream)db=JSON.parse(await new Response(r.stream).text());}}catch(e){if(!NF(e))throw e;}
+try{const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();
+if(f&&DBC.name===f&&DBC.text)db=JSON.parse(DBC.text);
+else if(f){const r=await b.get(f,{access:'private'});if(r&&r.stream){const t=await new Response(r.stream).text();db=JSON.parse(t);DBC={name:f,text:t};}}}catch(e){if(!NF(e))throw e;}
 if(!db){try{const r=await b.get(KEY,{access:'private'});if(r&&r.stream)db=JSON.parse(await new Response(r.stream).text());}catch(e){if(!NF(e))throw e;}}
 if(!db)db={users:[],bookings:[],auths:[],seq:1000,secret:rid(32),settings:{gateway:{provider:'none',note:''}}};
 db.settings.mcoLabel='Taxes and Fees';
 return db;}
 async function save(db){const b=await blob();const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
-await b.put('crm/v/'+Date.now()+'.json',body,o);await b.put(KEY,body,o);
-try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-5).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}
+const nm='crm/v/'+Date.now()+'.json';
+await Promise.all([b.put(nm,body,o),b.put(KEY,body,o)]);DBC={name:nm,text:body};
+if(++SAVES%8===1){try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-6).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}}
 
 /* ---- internal chat: every message is kept (one small file per message, no cleanup) ---- */
 const ROOMS0=['General','Sales','Ticketing','Support','Accounts','Management'];
