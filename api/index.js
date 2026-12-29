@@ -183,7 +183,7 @@ if((b.amount===''||b.amount==null)){amt=d.k==='change'?num(c.fee+c.diff):d.k==='
 if(amt<0)throw new Error('Amounts cannot be negative');
 if(c.noPay)amt=0;else if(!(amt>0))throw new Error('Enter the amount to charge, or tick "Do not charge payment" and give a reason');
 c.amt=amt;
-if(d.k==='pax_add'){const pn=String((b.pax&&b.pax.name)||'').trim();if(pn.length<2)throw new Error('Enter the new passenger name');const today=new Date().toISOString().slice(0,10);const dob=String((b.pax&&b.pax.dob)||'');if(dob&&dob>today)throw new Error('Date of birth cannot be in the future');c.pax={name:pn.slice(0,80),dob:dob.slice(0,10),gender:['Male','Female','Unspecified'].includes(b.pax&&b.pax.gender)?b.pax.gender:'Unspecified'};}
+if(d.k==='pax_add'){const pn=String((b.pax&&b.pax.name)||'').trim();if(pn.length<2)throw new Error('Enter the new passenger name');const today=new Date().toISOString().slice(0,10);const dob=String((b.pax&&b.pax.dob)||'');if(dob&&dob>today)throw new Error('Date of birth cannot be in the future');c.pax={name:pn.slice(0,80),dob:dob.slice(0,10),gender:['Male','Female','Unspecified'].includes(b.pax&&b.pax.gender)?b.pax.gender:'Unspecified',ptype:['adult','child','senior','infant'].includes(b.pax&&b.pax.ptype)?b.pax.ptype:'adult',eticket:''};}
 if(d.k==='cancel_credit')c.creditAmt=num(b.creditAmt);
 if(d.k==='cancel_refund')c.refundAmt=num(b.refundAmt);
 }else{
@@ -352,7 +352,7 @@ if(p[0]==='bookings'){
 if(p[1]==='t'){const k=String(p[2]||''),b0=db.bookings.find(x=>safeEq(tok(db,x.id),k.padEnd(24,'-').slice(0,24))&&k.length===24);if(!b0)return J(404,{error:'Booking not found'});p.splice(1,2,b0.id);}
 if(!p[1]&&m==='GET')return J(200,db.bookings.map(x=>{const ps=x.payments||[],u=q=>q.usd!=null?q.usd:q.amount,sm=f=>Math.round(ps.filter(f).reduce((n,q)=>n+(Number(u(q))||0),0)*100)/100;return{id:x.id,tk:tok(db,x.id),type:x.type,customerName:x.customerName,customerEmail:x.customerEmail,total:x.total,status:x.status,createdAt:x.createdAt,createdBy:x.createdBy||'',paxNames:(x.passengers||[]).map(q=>q.name).join(', '),paid:sm(q=>q.status==='paid'),waiting:sm(q=>q.status==='pending'||q.status==='awaiting'),pendingAuths:db.auths.filter(a=>a.bookingId===x.id&&a.status==='pending').length,openReqs:(x.requests||[]).filter(r=>r.status==='open').length};}));
 if(!p[1]&&m==='POST'){if(!ATY[b.type]||!b.customerName||!b.customerEmail)return J(400,{error:'Type, contact name and contact email are required'});
-const ps=(Array.isArray(b.passengers)?b.passengers:[]).slice(0,9).map(x=>({name:String(x.name||'').trim(),dob:String(x.dob||''),gender:String(x.gender||'')})).filter(x=>x.name);if(!ps.length)return J(400,{error:'Add at least one passenger'});
+const ps=(Array.isArray(b.passengers)?b.passengers:[]).slice(0,9).map(x=>({name:String(x.name||'').trim(),ptype:['adult','child','senior','infant'].includes(x.ptype)?x.ptype:'adult',dob:String(x.dob||''),gender:String(x.gender||''),eticket:String(x.eticket||'').replace(/[^A-Za-z0-9 -]/g,'').slice(0,20)})).filter(x=>x.name);if(!ps.length)return J(400,{error:'Add at least one passenger'});
 const bl=b.billing||{},l4=String(bl.last4||'').slice(-4);if(!l4.split('').every(c=>c>='0'&&c<='9'))return J(400,{error:'Enter only the last 4 digits of the card'});
 let it=null;if(b.itinerary){try{it=cleanIt(b.itinerary,b.type);}catch(e){return J(400,{error:e.message});}}
 const S=k=>String(bl[k]||'').slice(0,120);
@@ -360,6 +360,7 @@ const bs=num(b.baseAmount),mc=num(b.mco);const bk={id:'ITN-'+(++db.seq),type:b.t
 const bk=db.bookings.find(x=>x.id===p[1]);if(!bk)return J(404,{error:'Booking not found'});
 if(!p[2]&&m==='GET')return J(200,Object.assign({},bk,{token:tok(db,bk.id),types:ATY[bk.type],wfDefs:wfDefs(bk.type),workflows:wfView(db,bk,req),itinBrief:itinHtml(bk.itinerary,'brief'),itinFull:itinHtml(bk.itinerary,'full'),events:bk.events.map(e=>Object.assign({},e,{newHtml:e.newItinerary?itinHtml(e.newItinerary,'full'):''})),auths:db.auths.filter(a=>a.bookingId===bk.id).map(a=>Object.assign({},a,{link:origin(req)+'/a/'+a.token}))}));
 if(p[2]==='comments'&&m==='POST'){const t=String(b.text||'').trim();if(t.length<3)return J(400,{error:'Comment is too short'});note(bk,t,'agent',me);await save(db);return J(200,{ok:true,comments:bk.comments});}
+if(!p[2]&&m==='PATCH'&&Array.isArray(b.etickets)){const ch=[];b.etickets.forEach((v,i)=>{const px=(bk.passengers||[])[i];if(!px)return;const t=String(v||'').replace(/[^A-Za-z0-9 -]/g,'').trim().slice(0,20);if(t!==(px.eticket||'')){px.eticket=t;ch.push(px.name+': '+(t||'cleared'));}});if(ch.length)note(bk,'E-ticket number updated - '+ch.join('; '),'system',me);await save(db);return J(200,bk);}
 if(!p[2]&&m==='PATCH'){if('paymentRef'in b){bk.paymentRef=String(b.paymentRef);note(bk,'Payment reference updated: '+bk.paymentRef,'system',me);}await save(db);return J(200,bk);}
 if(p[2]==='events'&&m==='POST'){if(!['change','cancellation','future_credit','chargeback'].includes(b.kind))return J(400,{error:'Invalid event type'});
 const ev={id:'e'+rid(3),kind:b.kind,amount:num(b.amount),note:b.note||'',by:me.name,at:new Date().toISOString()};
