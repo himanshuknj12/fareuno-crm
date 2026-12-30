@@ -80,20 +80,21 @@ if(type!=='flight')return {[k]:it[k].slice(0,6).map(x=>({...x,image:String(x.ima
 it.trips=it.trips.slice(0,6).map(t=>({...t,legs:(Array.isArray(t.legs)?t.legs:[]).slice(0,8),layovers:Array.isArray(t.layovers)?t.layovers:[]}));if(!it.trips.every(t=>t.legs.length))throw new Error('A trip has no flights');return {trips:it.trips};}
 
 /* ---------- storage, auth, email ---------- */
-let DBC={name:null,text:null},SAVES=0;
-async function load(){
+let DBC={name:null,text:null,at:0},SAVES=0;
+async function load(fast){
+if(fast&&DBC.text&&Date.now()-(DBC.at||0)<6000){try{return JSON.parse(DBC.text);}catch(e){}}
 const b=await blob();let db=null;
 const NF=e=>/NotFound/i.test(String(e&&(e.name||(e.constructor&&e.constructor.name))));
 for(let tr=0;tr<3&&!db;tr++){try{const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();
-if(f&&DBC.name===f&&DBC.text)db=JSON.parse(DBC.text);
-else if(f){const r=await b.get(f,{access:'private',useCache:false});if(r&&r.stream){const t=await new Response(r.stream).text();db=JSON.parse(t);DBC={name:f,text:t};}}break;}catch(e){DBC={name:'',text:''};if(tr<2){await new Promise(z=>setTimeout(z,400*(tr+1)));continue;}if(!NF(e))throw e;}}
+if(f&&DBC.name===f&&DBC.text){db=JSON.parse(DBC.text);DBC.at=Date.now();}
+else if(f){const r=await b.get(f,{access:'private',useCache:false});if(r&&r.stream){const t=await new Response(r.stream).text();db=JSON.parse(t);DBC={name:f,text:t,at:Date.now()};}}break;}catch(e){DBC={name:'',text:''};if(tr<2){await new Promise(z=>setTimeout(z,400*(tr+1)));continue;}if(!NF(e))throw e;}}
 if(!db){try{const r=await b.get(KEY,{access:'private',useCache:false});if(r&&r.stream)db=JSON.parse(await new Response(r.stream).text());}catch(e){if(!NF(e))throw e;}}
 if(!db)db={users:[],bookings:[],auths:[],seq:1000,secret:rid(32),settings:{gateway:{provider:'none',note:''}}};
 db.settings.mcoLabel='Taxes and Fees';
 return db;}
 async function save(db){feed.flush(db);const b=await blob();const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 const nm='crm/v/'+Date.now()+'.json';
-await Promise.all([b.put(nm,body,o),b.put(KEY,body,o)]);DBC={name:nm,text:body};
+await Promise.all([b.put(nm,body,o),b.put(KEY,body,o)]);DBC={name:nm,text:body,at:Date.now()};
 if(++SAVES%8===1){try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-6).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}}
 
 /* ---- internal chat: every message is kept (one small file per message, no cleanup) ---- */
@@ -258,7 +259,7 @@ const J=(c,o)=>res.status(c).json(o);
 const url=new URL(req.url,'http://x');
 const p=url.pathname.replace('/api','').split('/').filter(Boolean);
 const m=req.method,b=(req.body&&typeof req.body==='object')?req.body:{};
-const db=await load();const me=getUser(db,req);
+const db=await load(req.method==='GET'&&/^\/api\/(phone\/(live|status)|notif|hrm\/today|chat|session)/.test(url.pathname));const me=getUser(db,req);
 const ip=(String(req.headers['x-forwarded-for']||'').split(',')[0]||String(req.headers['x-real-ip']||'')).trim();
 const mco=db.settings.mcoLabel;const emailOn=!!process.env.SMTP_PASS;
 if(p[0]==='session'&&m==='GET')return J(200,{user:me?pub(me):null,needsSetup:db.users.length===0,mcoLabel:mco,emailConfigured:emailOn});
