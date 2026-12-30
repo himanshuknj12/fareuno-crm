@@ -8,7 +8,7 @@ const LIVE=()=>process.env.PAYPAL_ENV==='live';
 const API=()=>LIVE()?'https://api-m.paypal.com':'https://api-m.sandbox.paypal.com';
 const VT=()=>LIVE()?'https://www.paypal.com/virtualterminal':'https://www.sandbox.paypal.com/virtualterminal';
 const ST={PAID:'paid',MARKED_AS_PAID:'paid',CANCELLED:'cancelled',CANCELED:'cancelled',REFUNDED:'refunded',PARTIALLY_REFUNDED:'refunded'};
-async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private'});return JSON.parse(await new Response(r.stream).text());}
+async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private',useCache:false});return JSON.parse(await new Response(r.stream).text());}
 async function saveDb(b,db){feed.flush(db);const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 await b.put('crm/v/'+Date.now()+'.json',body,o);await b.put('crm/db.json',body,o);
 try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-5).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}

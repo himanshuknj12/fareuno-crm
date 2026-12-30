@@ -29,7 +29,7 @@ const r=await fetch(BASE()+'/gl/v1/payments/initiate/paycollect',{method:'POST',
 const x=await r.text();let j={};try{j=JSON.parse(x)}catch(e){j={raw:x.slice(0,300)}}
 return{ok:r.ok,status:r.status,j};}
 const why=j=>String(j.message||(j.errors&&JSON.stringify(j.errors))||j.raw||'no details').slice(0,200);
-async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private'});return JSON.parse(await new Response(r.stream).text());}
+async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private',useCache:false});return JSON.parse(await new Response(r.stream).text());}
 async function saveDb(b,db){feed.flush(db);const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 await b.put('crm/v/'+Date.now()+'.json',body,o);await b.put('crm/db.json',body,o);
 try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-5).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}

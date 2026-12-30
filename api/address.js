@@ -3,7 +3,7 @@ const SC=Object.fromEntries('Alabama:AL,Alaska:AK,Arizona:AZ,Arkansas:AR,Califor
 module.exports=async(req,res)=>{
 try{
 const b=await import('@vercel/blob');
-const r0=await b.get('crm/db.json',{access:'private'});
+const r0=await b.get('crm/db.json',{access:'private',useCache:false});
 const db=JSON.parse(await new Response(r0.stream).text());
 const ck=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('crm_s='));
 const[id,exp,sig]=(ck||'').slice(6).split('.');

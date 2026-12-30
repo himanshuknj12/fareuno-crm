@@ -29,7 +29,7 @@ module.exports=async(req,res)=>{
 try{
 const b=await import('@vercel/blob');
 const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();
-const r0=await b.get(f||'crm/db.json',{access:'private'});
+const r0=await b.get(f||'crm/db.json',{access:'private',useCache:false});
 const db=JSON.parse(await new Response(r0.stream).text());
 const ck=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('crm_s='));
 const[id,exp,sig]=(ck||'').slice(6).split('.');

@@ -86,8 +86,8 @@ const b=await blob();let db=null;
 const NF=e=>/NotFound/i.test(String(e&&(e.name||(e.constructor&&e.constructor.name))));
 for(let tr=0;tr<3&&!db;tr++){try{const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();
 if(f&&DBC.name===f&&DBC.text)db=JSON.parse(DBC.text);
-else if(f){const r=await b.get(f,{access:'private'});if(r&&r.stream){const t=await new Response(r.stream).text();db=JSON.parse(t);DBC={name:f,text:t};}}break;}catch(e){DBC={name:'',text:''};if(tr<2){await new Promise(z=>setTimeout(z,250*(tr+1)));continue;}if(!NF(e))throw e;}}
-if(!db){try{const r=await b.get(KEY,{access:'private'});if(r&&r.stream)db=JSON.parse(await new Response(r.stream).text());}catch(e){if(!NF(e))throw e;}}
+else if(f){const r=await b.get(f,{access:'private',useCache:false});if(r&&r.stream){const t=await new Response(r.stream).text();db=JSON.parse(t);DBC={name:f,text:t};}}break;}catch(e){DBC={name:'',text:''};if(tr<2){await new Promise(z=>setTimeout(z,400*(tr+1)));continue;}if(!NF(e))throw e;}}
+if(!db){try{const r=await b.get(KEY,{access:'private',useCache:false});if(r&&r.stream)db=JSON.parse(await new Response(r.stream).text());}catch(e){if(!NF(e))throw e;}}
 if(!db)db={users:[],bookings:[],auths:[],seq:1000,secret:rid(32),settings:{gateway:{provider:'none',note:''}}};
 db.settings.mcoLabel='Taxes and Fees';
 return db;}
