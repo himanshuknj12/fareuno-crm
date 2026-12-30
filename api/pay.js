@@ -36,6 +36,7 @@ const sum=f=>r2(bk.payments.filter(f).reduce((n,p)=>n+(p.usd!=null?p.usd:p.amoun
 const done=async o=>{await saveDb(b,db);return res.status(200).json(o);};
 const gw=p=>p.gateway==='paypal'?'PayPal':'PayGlocal';
 if(q.action==='create'){
+if(db.settings.requireVerify===true&&bk.verify&&!['verified','waived'].includes(bk.verify.status))return res.status(403).json({error:'Cardholder verification is required before charging this booking. Verify it on the booking page first'});
 if(!['paypal','payglocal'].includes(q.gateway)||!['invoice','terminal'].includes(q.method))return res.status(400).json({error:'Choose a gateway and a method'});
 if(q.gateway==='payglocal')return res.status(400).json({error:'Use the PayGlocal function for PayGlocal payments'});
 const amt=r2(q.amount);if(!(amt>0))return res.status(400).json({error:'Enter an amount'});

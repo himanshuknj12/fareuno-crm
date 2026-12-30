@@ -88,6 +88,7 @@ const usd=p=>p.usd!=null?p.usd:p.amount;
 const sum=f=>r2(bk.payments.filter(f).reduce((n,p)=>n+usd(p),0));
 const done=async o=>{await saveDb(b,db);return res.status(200).json(o);};
 if(q.action==='create'){
+if(db.settings.requireVerify===true&&bk.verify&&!['verified','waived'].includes(bk.verify.status))return res.status(403).json({error:'Cardholder verification is required before charging this booking. Verify it on the booking page first'});
 if(!['invoice','terminal'].includes(q.method))return res.status(400).json({error:'Choose a method'});
 const cur=String(q.currency||'USD');if(!CURS.includes(cur))return res.status(400).json({error:'PayGlocal supports USD, CAD, GBP, EUR and AED'});
 const amt=r2(q.amount),eq=cur==='USD'?amt:r2(q.usd);
