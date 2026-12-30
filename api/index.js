@@ -219,13 +219,16 @@ const dg=s=>String(s||'').replace(/\D/g,'');
 const l10=s=>{const d=dg(s);return d.length>=7?d.slice(-10):''};
 function phoneBase(){return String(process.env.ACEFONE_BASE||'https://api-account-uk.acefone.com').replace(/\/+$/,'');}
 const phoneReady=()=>!!(process.env.ACEFONE_API_TOKEN||(process.env.ACEFONE_EMAIL&&process.env.ACEFONE_PASSWORD));
-const idv=require('../lib/idv.js');
+const idv=require('../lib/idv.js');const free=require('../lib/free.js');
 
 const vrOK=v=>!!v&&['verified','waived'].includes(v.status);
 const vrNote=(bk,t,me)=>note(bk,t,'system',me);
-async function vrRun(bk,me){const bl=bk.billing||{};const res=await idv.run(bl,{name:bk.customerName,email:bk.customerEmail});
-bk.verify=Object.assign(bk.verify||{},{status:res.status,method:'whitepages',at:new Date().toISOString(),by:me?me.name:'auto',signals:res.signals,warnings:res.warnings,phoneToName:res.phoneToName,addressToName:res.addressToName,emailToName:res.emailToName,score:res.score===undefined?null:res.score,err:''});
-vrNote(bk,'Cardholder verification (Whitepages): '+(res.status==='verified'?'verified':res.status==='failed'?'did not match':'needs manual review')+(res.warnings.length?' - '+res.warnings.join('; '):''),me);}
+async function vrRun(bk,me,db){const fr=await free.run(bk,db);let wp=null,wpErr='';
+if(idv.ready()&&(bk.billing||{}).name){try{wp=await idv.run(bk.billing||{},{name:bk.customerName,email:bk.customerEmail});}catch(e){wpErr=String(e.message).slice(0,160);}}
+let st=fr.status,method='free';if(wp){method='whitepages';st=wp.status==='verified'&&fr.bad?'review':wp.status;}
+bk.verify=Object.assign(bk.verify||{},{status:st,method,at:new Date().toISOString(),by:me?me.name:'auto',checks:fr.checks,signals:wp?wp.signals:undefined,warnings:wp?wp.warnings:[],phoneToName:wp?wp.phoneToName:'',addressToName:wp?wp.addressToName:'',emailToName:wp?wp.emailToName:'',score:wp&&wp.score!==undefined?wp.score:null,err:wpErr});
+const lab={verified:'verified',failed:'did not match',review:'needs manual review',consistent:'looks consistent (not proof of ownership)'}[st]||st;const fl=fr.checks.filter(x=>x.level!=='ok'&&x.level!=='info').map(x=>x.text);
+vrNote(bk,'Cardholder check ('+(wp?'Whitepages + free checks':'free checks')+'): '+lab+(fl.length?' - '+fl.join('; '):''),me);}
 const rotDays=()=>{const v=process.env.ACEFONE_ROTATE_DAYS;return v!==undefined&&v!==''&&Number(v)>=0?Number(v):25};
 async function acefoneToken(db){
 const E=process.env.ACEFONE_API_TOKEN;
@@ -437,11 +440,11 @@ const ps=(Array.isArray(b.passengers)?b.passengers:[]).slice(0,9).map(x=>({name:
 const bl=b.billing||{},l4=String(bl.last4||'').slice(-4);if(!l4.split('').every(c=>c>='0'&&c<='9'))return J(400,{error:'Enter only the last 4 digits of the card'});
 let it=null;if(b.itinerary){try{it=cleanIt(b.itinerary,b.type);}catch(e){return J(400,{error:e.message});}}
 const S=k=>String(bl[k]||'').slice(0,120);
-const bs=num(b.baseAmount),mc=num(b.mco);const bk={id:'ITN-'+(++db.seq),type:b.type,customerName:String(b.customerName).trim(),customerEmail:String(b.customerEmail).trim().toLowerCase(),customerPhone:b.customerPhone||'',details:b.details||'',itinerary:it,itineraryRaw:String(b.itineraryRaw||'').slice(0,12000),passengers:ps,billing:{sameAsPassenger:!!bl.same,name:S('name'),cardType:S('cardType'),last4:l4,phone:S('phone'),email:S('email').toLowerCase(),street:S('street'),apt:S('apt'),city:S('city'),state:S('state'),zip:S('zip'),country:S('country')},baseAmount:bs,mco:mc,total:num(bs+mc),paymentRef:b.paymentRef||'',status:'Booked',credit:0,events:[],comments:[],pod:null,createdBy:me.name,createdAt:new Date().toISOString()};note(bk,'Booking created ('+b.type+', total '+money(bk.total)+')','system',me);bk.verify={status:'pending',at:new Date().toISOString(),by:'',method:'',notes:''};if(idv.ready()&&bk.billing.name){try{await vrRun(bk,null);}catch(e){bk.verify.err=String(e.message).slice(0,160);}}db.bookings.unshift(bk);await save(db);return J(200,Object.assign({},bk,{token:tok(db,bk.id)}));}
+const bs=num(b.baseAmount),mc=num(b.mco);const bk={id:'ITN-'+(++db.seq),type:b.type,customerName:String(b.customerName).trim(),customerEmail:String(b.customerEmail).trim().toLowerCase(),customerPhone:b.customerPhone||'',details:b.details||'',itinerary:it,itineraryRaw:String(b.itineraryRaw||'').slice(0,12000),passengers:ps,billing:{sameAsPassenger:!!bl.same,name:S('name'),cardType:S('cardType'),last4:l4,phone:S('phone'),email:S('email').toLowerCase(),street:S('street'),apt:S('apt'),city:S('city'),state:S('state'),zip:S('zip'),country:S('country')},baseAmount:bs,mco:mc,total:num(bs+mc),paymentRef:b.paymentRef||'',status:'Booked',credit:0,events:[],comments:[],pod:null,createdBy:me.name,createdAt:new Date().toISOString()};note(bk,'Booking created ('+b.type+', total '+money(bk.total)+')','system',me);bk.verify={status:'pending',at:new Date().toISOString(),by:'',method:'',notes:''};if(bk.billing.name){try{await vrRun(bk,null,db);}catch(e){bk.verify.err=String(e.message).slice(0,160);}}db.bookings.unshift(bk);await save(db);return J(200,Object.assign({},bk,{token:tok(db,bk.id)}));}
 const bk=db.bookings.find(x=>x.id===p[1]);if(!bk)return J(404,{error:'Booking not found'});
 if(!p[2]&&m==='GET')return J(200,Object.assign({},bk,{token:tok(db,bk.id),types:ATY[bk.type],wfDefs:wfDefs(bk.type),workflows:wfView(db,bk,req),itinBrief:itinHtml(bk.itinerary,'brief'),itinFull:itinHtml(bk.itinerary,'full'),events:bk.events.map(e=>Object.assign({},e,{newHtml:e.newItinerary?itinHtml(e.newItinerary,'full'):''})),auths:db.auths.filter(a=>a.bookingId===bk.id).map(a=>Object.assign({},a,{link:origin(req)+'/a/'+a.token}))}));
 if(p[2]==='verify'){
-if(!p[3]&&m==='POST'){try{await vrRun(bk,me);}catch(e){bk.verify=bk.verify||{status:'pending'};bk.verify.err=String(e.message).slice(0,160);await save(db);return J(502,{error:bk.verify.err});}await save(db);return J(200,{verify:bk.verify});}
+if(!p[3]&&m==='POST'){try{await vrRun(bk,me,db);}catch(e){bk.verify=bk.verify||{status:'pending'};bk.verify.err=String(e.message).slice(0,160);await save(db);return J(502,{error:bk.verify.err});}await save(db);return J(200,{verify:bk.verify});}
 if(p[3]==='mark'&&m==='POST'){const r=b.result==='failed'?'failed':b.result==='verified'?'verified':'';if(!r)return J(400,{error:'Choose verified or failed'});const nt=String(b.notes||'').trim().slice(0,300);if(nt.length<3)return J(400,{error:'Add a short note on how you checked'});
 bk.verify=Object.assign(bk.verify||{},{status:r,method:'manual',at:new Date().toISOString(),by:me.name,notes:nt,err:''});vrNote(bk,'Cardholder verification marked '+r+' by hand: '+nt,me);await save(db);return J(200,{verify:bk.verify});}
 if(p[3]==='waive'&&m==='POST'){if(!adm)return J(403,{error:'Only an admin can waive verification'});const rs=String(b.reason||'').trim().slice(0,300);if(rs.length<5)return J(400,{error:'Give a reason (at least 5 characters)'});
