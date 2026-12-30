@@ -1,3 +1,4 @@
+const feed=require('../lib/feed.js');
 const crypto=require('crypto');
 const rid=n=>crypto.randomBytes(n).toString('hex');
 const r2=n=>Math.round((Number(n)||0)*100)/100;
@@ -8,7 +9,7 @@ const API=()=>LIVE()?'https://api-m.paypal.com':'https://api-m.sandbox.paypal.co
 const VT=()=>LIVE()?'https://www.paypal.com/virtualterminal':'https://www.sandbox.paypal.com/virtualterminal';
 const ST={PAID:'paid',MARKED_AS_PAID:'paid',CANCELLED:'cancelled',CANCELED:'cancelled',REFUNDED:'refunded',PARTIALLY_REFUNDED:'refunded'};
 async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private'});return JSON.parse(await new Response(r.stream).text());}
-async function saveDb(b,db){const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
+async function saveDb(b,db){feed.flush(db);const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 await b.put('crm/v/'+Date.now()+'.json',body,o);await b.put('crm/db.json',body,o);
 try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-5).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}
 async function token(){const id=process.env.PAYPAL_CLIENT_ID,sec=process.env.PAYPAL_CLIENT_SECRET;
@@ -31,7 +32,7 @@ if(req.method!=='POST')return res.status(405).json({error:'Not allowed'});
 const q=req.body&&typeof req.body==='object'?req.body:{};
 const bk=db.bookings.find(x=>x.id===q.bookingId);if(!bk)return res.status(404).json({error:'Booking not found'});
 bk.payments=bk.payments||[];
-const note=t=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text:t,type:'system',by:me.name,at:new Date().toISOString()});};
+const note=t=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text:t,type:'system',by:me.name,at:new Date().toISOString()});feed.push({type:'payment',text:bk.id+': '+t,bid:bk.id,by:me.name});};
 const sum=f=>r2(bk.payments.filter(f).reduce((n,p)=>n+(p.usd!=null?p.usd:p.amount),0));
 const done=async o=>{await saveDb(b,db);return res.status(200).json(o);};
 const gw=p=>p.gateway==='paypal'?'PayPal':'PayGlocal';

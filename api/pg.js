@@ -1,3 +1,4 @@
+const feed=require('../lib/feed.js');
 const crypto=require('crypto');
 const rid=n=>crypto.randomBytes(n).toString('hex');
 const r2=n=>Math.round((Number(n)||0)*100)/100;
@@ -29,7 +30,7 @@ const x=await r.text();let j={};try{j=JSON.parse(x)}catch(e){j={raw:x.slice(0,30
 return{ok:r.ok,status:r.status,j};}
 const why=j=>String(j.message||(j.errors&&JSON.stringify(j.errors))||j.raw||'no details').slice(0,200);
 async function loadDb(b){const l=await b.list({prefix:'crm/v/'});const f=l.blobs.map(x=>x.pathname).sort().pop();const r=await b.get(f||'crm/db.json',{access:'private'});return JSON.parse(await new Response(r.stream).text());}
-async function saveDb(b,db){const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
+async function saveDb(b,db){feed.flush(db);const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 await b.put('crm/v/'+Date.now()+'.json',body,o);await b.put('crm/db.json',body,o);
 try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-5).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}
 async function mail(to,subject,html){
@@ -48,7 +49,7 @@ const sp=new URL(req.url,'http://x').searchParams;
 const origin='https://'+(req.headers['x-forwarded-host']||req.headers.host);
 const b=await import('@vercel/blob');
 const db=await loadDb(b);
-const note=(bk,t,u)=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text:t,type:'system',by:u?u.name:'PayGlocal',at:new Date().toISOString()});};
+const note=(bk,t,u)=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text:t,type:'system',by:u?u.name:'PayGlocal',at:new Date().toISOString()});feed.push({type:'payment',text:bk.id+': '+t,bid:bk.id,by:u?u.name:''});};
 const apply=async(bk,p,u)=>{
 const r=await status(p);if(!r.ok)return r;
 const raw=r.j&&(r.j.status||(r.j.data&&r.j.data.status));p.gstatus=String(raw||'');

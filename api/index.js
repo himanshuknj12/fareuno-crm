@@ -91,7 +91,7 @@ if(!db){try{const r=await b.get(KEY,{access:'private'});if(r&&r.stream)db=JSON.p
 if(!db)db={users:[],bookings:[],auths:[],seq:1000,secret:rid(32),settings:{gateway:{provider:'none',note:''}}};
 db.settings.mcoLabel='Taxes and Fees';
 return db;}
-async function save(db){const b=await blob();const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
+async function save(db){feed.flush(db);const b=await blob();const body=JSON.stringify(db),o={access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'};
 const nm='crm/v/'+Date.now()+'.json';
 await Promise.all([b.put(nm,body,o),b.put(KEY,body,o)]);DBC={name:nm,text:body};
 if(++SAVES%8===1){try{const l=await b.list({prefix:'crm/v/'});const old=l.blobs.slice().sort((a,c)=>a.pathname<c.pathname?-1:1).slice(0,-6).map(x=>x.url);if(old.length)await b.del(old);}catch(e){}}}
@@ -107,7 +107,7 @@ if(since)names=all.filter(n=>n.slice(pre.length)>since+'.json').slice(0,200);
 else{if(before)names=all.filter(n=>n.slice(pre.length)<before+'.json');more=names.length>50;names=names.slice(-50);}
 const out=[];for(const n of names){try{const r=await b.get(n,{access:'private'});if(r&&r.stream)out.push(JSON.parse(await new Response(r.stream).text()));}catch(e){}}return{messages:out,more};}
 async function chatOne(room,id){const b=await blob();try{const r=await b.get('crm/chat/'+slug(room)+'/'+cid(id)+'.json',{access:'private'});if(r&&r.stream)return JSON.parse(await new Response(r.stream).text());}catch(e){}return null;}
-const note=(bk,text,type,u)=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text,type,by:u?u.name:'Customer',at:new Date().toISOString()});};
+const note=(bk,text,type,u)=>{(bk.comments=bk.comments||[]).push({id:'c'+rid(3),text,type,by:u?u.name:'Customer',at:new Date().toISOString()});const k=feed.kind(type,text);feed.push({type:k,text:(k==='comment'?(u?u.name:'Customer')+' commented on '+bk.id+': ':bk.id+': ')+text,bid:bk.id,by:u?u.name:(/^Cardholder check/.test(text)?(bk.createdBy||'System'):'Customer')});};
 const hash=(pw,salt)=>{salt=salt||rid(16);return salt+':'+crypto.scryptSync(pw,salt,32).toString('hex');};
 const verify=(pw,h)=>{const x=h.split(':')[1],y=hash(pw,h.split(':')[0]).split(':')[1];return x.length===y.length&&crypto.timingSafeEqual(Buffer.from(x),Buffer.from(y));};
 const sign=(db,v)=>crypto.createHmac('sha256',db.secret).update(v).digest('hex');
@@ -219,7 +219,7 @@ const dg=s=>String(s||'').replace(/\D/g,'');
 const l10=s=>{const d=dg(s);return d.length>=7?d.slice(-10):''};
 function phoneBase(){return String(process.env.ACEFONE_BASE||'https://api-account-uk.acefone.com').replace(/\/+$/,'');}
 const phoneReady=()=>!!(process.env.ACEFONE_API_TOKEN||(process.env.ACEFONE_EMAIL&&process.env.ACEFONE_PASSWORD));
-const idv=require('../lib/idv.js');const free=require('../lib/free.js');
+const NCH=new Map();const idv=require('../lib/idv.js');const free=require('../lib/free.js');const feed=require('../lib/feed.js');
 
 const vrOK=v=>!!v&&['verified','waived'].includes(v.status);
 const vrNote=(bk,t,me)=>note(bk,t,'system',me);
@@ -279,16 +279,16 @@ const cust=dg(dir==='out'?f('customer_no_with_prefix','customer_number_with_pref
 const agent=f('agent','answer_agent_number','answered_agent_number','agent_number','answer_agent','DestinationNumber').slice(0,20);
 db.calls=db.calls||[];let c=db.calls.find(x=>(uuid&&x.uuid===uuid)||(ref&&x.ref===ref));const now=new Date().toISOString();
 if(!c&&dir==='out'&&cust){c=db.calls.find(x=>x.dir==='out'&&x.state==='dialing'&&!x.uuid&&l10(x.cust)===l10(cust)&&Date.now()-new Date(x.start).getTime()<15*60*1000);if(c)c.uuid=uuid||c.uuid;}
-if(!c){c={id:'cl'+rid(4),uuid,ref,dir,cust,agentNo:agent,state:'ringing',start:now,logged:false};db.calls.unshift(c);}
+let isNew=false;if(!c){isNew=true;c={id:'cl'+rid(4),uuid,ref,dir,cust,agentNo:agent,state:'ringing',start:now,logged:false};db.calls.unshift(c);}
 else{if(uuid&&!c.uuid)c.uuid=uuid;if(cust&&(!c.cust||c.dir==='in'))c.cust=cust;if(agent&&!c.agentNo)c.agentNo=agent;}
 const ag=userByAgent(db,agent||c.agentNo);if(ag&&!c.user){c.user=ag.id;c.userName=ag.name;}
 if(!c.bookingId){const bk=bkByPhone(db,c.cust);if(bk)c.bookingId=bk.id;}
-if(ev==='ringing'){if(c.state==='dialing'||c.state==='ringing')c.state='ringing';}
+if(ev==='ringing'){if(c.state==='dialing'||c.state==='ringing')c.state='ringing';if(isNew&&dir==='in')feed.push({type:'call',text:'Incoming call from +'+c.cust+(c.bookingId?' ('+c.bookingId+')':''),bid:c.bookingId||'',by:''});}
 else if(ev==='answered'){c.state='answered';c.answeredAt=now;}
 else{const st=f('status','call_status','hangup_cause_description','call_result');const d=parseInt(f('duration','call_duration','answered_seconds','conversation_duration','billsec'),10)||0;
 const was=!!(c.answeredAt||d>0||f('answered','answer_stamp','AnswerStamp')||/answer|complete|success/i.test(st)&&!/not|un|no.?answer/i.test(st));
 c.dur=d;c.state=was?'ended':'missed';c.end=now;const rec=f('recording','recording_url');if(rec)c.rec=rec.slice(0,500);
-if(!c.logged){c.logged=true;const bk=c.bookingId?db.bookings.find(x=>x.id===c.bookingId):null;
+if(!c.logged){c.logged=true;if(c.dir==='in')feed.push({type:'call',text:(was?'Call from +'+c.cust+' ended ('+fmtDur(d)+', '+(c.userName||c.agentNo||'agent')+')':'Missed call from +'+c.cust),bid:c.bookingId||'',by:'',miss:!was});const bk=c.bookingId?db.bookings.find(x=>x.id===c.bookingId):null;
 if(bk){const who=c.userName||c.agentNo||'agent';note(bk,(c.dir==='in'?'Inbound call from ':'Outbound call to ')+'+'+c.cust+' - '+(was?'answered, '+fmtDur(d)+', '+who:'not answered ('+who+')')+(c.rec&&/^https:\/\//i.test(c.rec)?' - recording: '+c.rec:''),'system');}}}
 if(db.calls.length>1500)db.calls.length=1500;
 await save(db);return J(200,{ok:true});}
@@ -319,6 +319,15 @@ const adm=me.role==='admin';
 
 if(p[0]==='account'&&p[1]==='password'&&m==='POST'){const u=db.users.find(x=>x.id===me.id);if(!u||!verify(String(b.current||''),u.pw))return J(400,{error:'Current password is incorrect'});const n=String(b.next||'');if(n.length<8)return J(400,{error:'New password must be at least 8 characters'});if(n===String(b.current))return J(400,{error:'Choose a password different from the current one'});u.pw=hash(n);await save(db);return J(200,{ok:true});}
 
+if(p[0]==='notif'){
+if(p[1]==='seen'&&m==='POST'){me.nSeen=new Date().toISOString();await save(db);return J(200,{seen:me.nSeen});}
+if(!p[1]&&m==='GET'){const since=String(url.searchParams.get('since')||'');const seen=me.nSeen||'';const all=(db.feed||[]).slice();
+try{const bb=await blob();const l=await bb.list({prefix:'crm/feed/',limit:30});for(const x of l.blobs){let it=NCH.get(x.pathname);if(!it){const ts=9999999999999-parseInt(x.pathname.split('/').pop(),10);if(!(ts>Date.now()-7*864e5))continue;try{const r=await bb.get(x.pathname,{access:'private'});if(r&&r.stream){it=JSON.parse(await new Response(r.stream).text());NCH.set(x.pathname,it);if(NCH.size>200)NCH.delete(NCH.keys().next().value);}}catch(e){continue;}}if(it)all.push(it);}}catch(e){}
+all.sort((a,c)=>String(c.at).localeCompare(String(a.at)));
+const unread=all.filter(x=>x.at>seen&&x.by!==me.name).length;
+const items=all.filter(x=>!since||x.at>since).slice(0,50).map(x=>({id:x.id||x.at,type:x.type,text:x.text,bid:x.bid||'',at:x.at,by:x.by||'',room:x.room||'',miss:!!x.miss}));
+return J(200,{items,unread,seen,me:me.name});}
+return J(404,{error:'Not found'});}
 if(p[0]==='phone'){
 if(p[1]==='status'&&m==='GET')return J(200,{tokenAgeDays:db.acefone&&db.acefone.at?Math.floor((Date.now()-new Date(db.acefone.at).getTime())/864e5):null,tokenErr:adm&&db.acefone?db.acefone.err||'':'',configured:phoneReady(),agentNo:me.agentNo||String(process.env.ACEFONE_DEFAULT_AGENT||'').trim(),portal:process.env.ACEFONE_PORTAL_URL||'https://www.acefone.com',webhookOn:!!process.env.ACEFONE_WEBHOOK_SECRET});
 if(p[1]==='calls'&&m==='GET'){const lim=Math.min(100,parseInt(url.searchParams.get('limit'),10)||40),bid=url.searchParams.get('booking')||'';return J(200,(db.calls||[]).filter(c=>!bid||c.bookingId===bid).slice(0,lim).map(c=>callView(db,c)));}
@@ -348,7 +357,7 @@ if(p[0]==='payments')return J(501,{error:'No payment gateway connected yet'});
 
 if(p[0]==='chat'){const rooms=roomsOf(db);
 if(m==='GET'){const room=url.searchParams.get('room')||rooms[0];if(!rooms.includes(room))return J(404,{error:'Unknown room'});const r=await chatRead(room,cid(url.searchParams.get('since')),cid(url.searchParams.get('before')));return J(200,{rooms,messages:r.messages,more:r.more});}
-if(m==='POST'){const room=String(b.room||'');if(!rooms.includes(room))return J(404,{error:'Unknown room'});const text=String(b.text||'').trim().slice(0,1000);if(!text)return J(400,{error:'Type a message first'});const id=Date.now().toString().padStart(13,'0')+'-'+rid(2);const msg={id,room,by:me.name,uid:me.id,dept:me.dept||'',text,at:new Date().toISOString()};const bb=await blob();await bb.put('crm/chat/'+slug(room)+'/'+id+'.json',JSON.stringify(msg),{access:'private',addRandomSuffix:false,contentType:'application/json'});return J(200,msg);}}
+if(m==='POST'){const room=String(b.room||'');if(!rooms.includes(room))return J(404,{error:'Unknown room'});const text=String(b.text||'').trim().slice(0,1000);if(!text)return J(400,{error:'Type a message first'});const id=Date.now().toString().padStart(13,'0')+'-'+rid(2);const msg={id,room,by:me.name,uid:me.id,dept:me.dept||'',text,at:new Date().toISOString()};const bb=await blob();await bb.put('crm/chat/'+slug(room)+'/'+id+'.json',JSON.stringify(msg),{access:'private',addRandomSuffix:false,contentType:'application/json'});try{await bb.put('crm/feed/'+String(9999999999999-Date.now()).padStart(13,'0')+'-'+rid(2)+'.json',JSON.stringify({id:'m'+id,type:'chat',text:me.name+' in #'+room+': '+text.slice(0,140),room,by:me.name,at:msg.at,bid:''}),{access:'private',addRandomSuffix:false,contentType:'application/json'});}catch(e){}return J(200,msg);}}
 
 
 
